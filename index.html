@@ -30,25 +30,131 @@
     <!-- Toast global -->
     <div id="toast"></div>
 
-    <!-- MODALE GUIDE : QUEL MODE UTILISER QUAND ? -->
+    <!-- OVERLAY PAUSE (HÔTE & INVITÉS) -->
+    <div id="pause-overlay" class="pause-overlay hidden">
+      <div class="pause-card">
+        <div class="pause-title">⏸ EN PAUSE</div>
+        <p id="pause-subtitle" class="muted-text">Chrono et cibles figés.</p>
+        <div id="pause-host-btns" class="stack-10">
+          <button class="btn-primary" id="btn-resume-session">
+            ▶ Reprendre
+          </button>
+          <button class="btn-danger" id="btn-stop-from-pause">
+            ■ Terminer & Voir stats
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MODALE GUIDE MOBILE (3 ONGLETS + ACCORDÉONS) -->
     <div id="modal-guide" class="modal hidden">
       <div class="modal-sheet">
         <div class="modal-header">
-          <strong>📖 Guide Cyclisme & Modes</strong>
+          <strong>📖 Guide Cyclisme</strong>
           <button class="btn-small" id="btn-close-guide">✕ Fermer</button>
+        </div>
+        <div class="seg-tabs" id="guide-tabs">
+          <button class="seg-tab active" data-gtab="ht">🚲 Home-Trainer</button>
+          <button class="seg-tab" data-gtab="stand">🧍 Debout</button>
+          <button class="seg-tab" data-gtab="modes">⚡ 8 Modes</button>
         </div>
         <div class="modal-body" id="guide-content"></div>
       </div>
     </div>
 
-    <!-- MODALE HISTORIQUE & RECORDS -->
+    <!-- MODALE HISTORIQUE -->
     <div id="modal-history" class="modal hidden">
       <div class="modal-sheet">
         <div class="modal-header">
-          <strong>📊 Historique (20 dernières séries)</strong>
+          <strong>📊 Historique (20 dernières)</strong>
           <button class="btn-small" id="btn-close-history">✕ Fermer</button>
         </div>
         <div class="modal-body" id="history-content"></div>
+      </div>
+    </div>
+
+    <!-- MODALE CRÉATEUR DE ROUTINE PERSO -->
+    <div id="modal-routine-builder" class="modal hidden">
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <strong>➕ Nouvelle Routine Perso</strong>
+          <button class="btn-small" id="btn-close-builder">✕</button>
+        </div>
+        <div class="modal-body stack-12">
+          <div>
+            <label class="field-label" for="rb-name">Nom de la routine</label>
+            <input
+              type="text"
+              id="rb-name"
+              class="text-input"
+              placeholder="Ex: Post-sortie Mercredi"
+              maxlength="32"
+            />
+          </div>
+
+          <div class="card stack-10">
+            <h2>Ajouter un bloc</h2>
+            <select id="rb-mode" class="select-input"></select>
+            <div class="grid-2">
+              <div>
+                <label class="field-label" for="rb-dur">Durée / bloc</label>
+                <select id="rb-dur" class="select-input">
+                  <option value="30">30 sec</option>
+                  <option value="45" selected>45 sec</option>
+                  <option value="60">60 sec</option>
+                  <option value="90">90 sec</option>
+                  <option value="300">5 min</option>
+                  <option value="600">10 min</option>
+                  <option value="900">15 min</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="rb-sets">Séries</label>
+                <select id="rb-sets" class="select-input">
+                  <option value="1">1 série</option>
+                  <option value="2" selected>2 séries</option>
+                  <option value="3">3 séries</option>
+                  <option value="4">4 séries</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid-2">
+              <div>
+                <label class="field-label" for="rb-rest">Repos séries</label>
+                <select id="rb-rest" class="select-input">
+                  <option value="15">15 sec</option>
+                  <option value="20" selected>20 sec</option>
+                  <option value="30">30 sec</option>
+                  <option value="60">60 sec</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label" for="rb-block-rest"
+                  >Pause avant bloc</label
+                >
+                <select id="rb-block-rest" class="select-input">
+                  <option value="15">15 sec</option>
+                  <option value="25" selected>25 sec</option>
+                  <option value="45">45 sec</option>
+                  <option value="120">2 min</option>
+                </select>
+              </div>
+            </div>
+            <button class="btn-secondary" id="btn-rb-add-block">
+              + Ajouter ce bloc
+            </button>
+          </div>
+
+          <div>
+            <h2>Blocs de la routine</h2>
+            <div id="rb-blocks-list" class="stack-8"></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn-primary" id="btn-rb-save">
+            💾 Sauvegarder la routine
+          </button>
+        </div>
       </div>
     </div>
 
@@ -68,21 +174,16 @@
       </div>
 
       <div class="scroll-container">
-        <div class="hero">
-          <h1>Réflexes & Vision Peloton</h1>
-          <p>
-            Pods lumineux synchronisés P2P pour l'entraînement cognitif
-            cycliste, sur home-trainer (Z2) ou debout.
-          </p>
-        </div>
+        <!-- Suivi hebdo & garde-fou charge mentale -->
+        <div class="card weekly-card" id="home-weekly-widget"></div>
 
         <button class="role-btn highlight" id="btn-role-host">
           <div class="role-icon">🎛️</div>
           <div class="role-info">
-            <strong>Créer une session (Hôte)</strong>
+            <strong>Session Hôte / Routines</strong>
             <span
-              >Configurez chaque GSM (nom, 1 à 6 cases, flash, retrait) et les 8
-              modes.</span
+              >Multi-GSM, 8 modes, routines auto et réglages par
+              téléphone.</span
             >
           </div>
         </button>
@@ -90,26 +191,25 @@
         <button class="role-btn" id="btn-role-guest">
           <div class="role-icon">📱</div>
           <div class="role-info">
-            <strong>Rejoindre comme Cible (Invité)</strong>
-            <span
-              >Entrez le code à 4 chiffres affiché sur le téléphone Hôte.</span
-            >
+            <strong>Rejoindre comme Cible</strong>
+            <span>Entrez le code à 4 chiffres de l'écran principal.</span>
           </div>
         </button>
 
         <button class="role-btn" id="btn-role-solo-quick">
           <div class="role-icon">🎯</div>
           <div class="role-info">
-            <strong>Accès rapide Solo (6 cases)</strong>
-            <span>1 seul écran découpé en 6 zones, 100 % hors-ligne.</span>
+            <strong>Solo rapide (6 cases)</strong>
+            <span>1 seul GSM découpé en 6 zones, 100 % hors-ligne.</span>
           </div>
         </button>
 
         <div class="card tip-card">
-          <strong>Installation PWA :</strong> Sur Android, menu
-          <em>Installer l'application</em>. Sur iOS,
-          <em>Partager → Sur l'écran d'accueil</em> pour le plein écran sans
-          barre d'adresse.
+          <strong>Astuce GSM :</strong> Ajoutez la page à l'écran d'accueil (<em
+            >Installer</em
+          >
+          sur Android / <em>Partager → Sur l'écran d'accueil</em> sur iOS) pour
+          supprimer la barre du navigateur.
         </div>
       </div>
     </section>
@@ -129,7 +229,7 @@
           <div class="text-center">
             <h2>Code de session Hôte</h2>
             <p class="muted-small">
-              Saisissez les 4 chiffres affichés sur l'écran principal
+              Saisissez les 4 chiffres affichés sur l'Hôte
             </p>
           </div>
 
@@ -157,16 +257,16 @@
     <section id="view-guest-wait" class="view">
       <div class="header-bar">
         <div class="brand">⚡ Velo<span>Reflex</span></div>
-        <button class="btn-small" id="btn-guest-disconnect">Déconnecter</button>
+        <button class="btn-small" id="btn-guest-disconnect">Quitter</button>
       </div>
 
       <div class="scroll-container centered-container text-center">
         <div class="card wait-card">
           <div class="status-online">● Connecté à l'Hôte</div>
-          <div id="guest-badge-num" class="guest-badge-num">CIBLE #2</div>
+          <div id="guest-badge-num" class="guest-badge-num">Tél. #2</div>
           <p class="muted-text">
-            Posez ce téléphone à sa position d'entraînement.<br />Le chrono et
-            les cibles seront synchronisés automatiquement.
+            Posez ce téléphone à sa position.<br />Le chrono et les cibles se
+            synchronisent seuls.
           </p>
           <div id="guest-zones-badge" class="guest-info-badge">
             Grille : 1 case (plein écran)
@@ -179,193 +279,207 @@
     </section>
 
     <!-- =========================================================
-       VUE 4 : SALON HÔTE
+       VUE 4 : SALON HÔTE MOBILE-FIRST (4 ONGLETS + BARRE FIXE)
        ========================================================= -->
     <section id="view-host-lobby" class="view">
       <div class="header-bar">
-        <button class="btn-small" id="btn-host-home">← Accueil</button>
-        <div class="brand">Hôte <span>Session</span></div>
+        <button class="btn-small" id="btn-host-home">←</button>
+        <div class="brand">Code <span id="host-code-header">----</span></div>
         <div class="header-actions">
-          <button class="btn-small" id="btn-open-guide-lobby">📖 Guide</button>
-          <button class="btn-small" id="btn-test-flash">💡 Tous</button>
+          <button class="btn-small" id="btn-copy-code-top">Copier</button>
+          <button class="btn-small" id="btn-open-guide-lobby">📖</button>
         </div>
       </div>
 
-      <div class="scroll-container">
-        <!-- Code P2P & Appareils configurables individuellement -->
-        <div class="card">
-          <div class="row-between">
-            <h2 class="no-margin">Code P2P & Appareils</h2>
-            <span id="host-peer-status" class="peer-status"
-              >Initialisation...</span
-            >
-          </div>
+      <!-- Barre d'onglets compacte pour GSM -->
+      <nav class="lobby-tabs" id="lobby-tabs">
+        <button class="lobby-tab active" data-tab="mode">⚡ Mode</button>
+        <button class="lobby-tab" data-tab="devices">
+          📱 GSM <span id="tab-gsm-count" class="tab-badge">1</span>
+        </button>
+        <button class="lobby-tab" data-tab="options">⚙️ Options</button>
+        <button class="lobby-tab" data-tab="routines">🔁 Routines</button>
+      </nav>
 
-          <div class="session-code-box">
-            <div class="session-code-digits" id="host-code-display">----</div>
-            <button class="btn-small" id="btn-copy-code">Copier</button>
-          </div>
-
-          <div class="row-between" style="margin-top: 12px; margin-bottom: 6px">
-            <span class="muted-small"
-              >Configuration par téléphone (cases, nom, flash)</span
-            >
-            <span id="total-targets-badge" class="badge-green">1 cible</span>
-          </div>
-
-          <div id="host-devices-list" class="devices-list"></div>
-        </div>
-
-        <!-- Sélecteur des 8 Modes -->
-        <div class="card">
-          <div class="row-between">
-            <h2 class="no-margin">Mode d'entraînement</h2>
-            <span id="mode-when-badge" class="badge-blue"
-              >Debout / Post-vélo</span
-            >
+      <div class="scroll-container lobby-body">
+        <!-- ONGLET 1 : CHOIX DU MODE -->
+        <div id="tab-panel-mode" class="tab-panel active">
+          <div class="row-between" style="margin-bottom: 6px">
+            <h2 class="no-margin">Choisir un exercice</h2>
+            <span id="mode-when-badge" class="badge-blue">Debout</span>
           </div>
           <div class="mode-grid" id="mode-selector"></div>
           <div id="mode-tip-box" class="mode-tip-box"></div>
         </div>
 
-        <!-- Paramètres spécifiques au mode + Durée / Séries -->
-        <div class="card stack-14">
-          <!-- Durée / Objectif -->
-          <div>
-            <h2>Durée ou Objectif</h2>
-            <div class="pill-group" id="duration-pills">
-              <button class="pill-btn" data-type="time" data-val="30">
-                30s
-              </button>
-              <button class="pill-btn selected" data-type="time" data-val="45">
-                45s
-              </button>
-              <button class="pill-btn" data-type="time" data-val="60">
-                60s
-              </button>
-              <button class="pill-btn" data-type="time" data-val="90">
-                90s
-              </button>
-              <button class="pill-btn" data-type="hits" data-val="30">
-                30 cibles
-              </button>
+        <!-- ONGLET 2 : APPAREILS & CODE P2P -->
+        <div id="tab-panel-devices" class="tab-panel">
+          <div class="card">
+            <div class="row-between">
+              <h2 class="no-margin">Appairage P2P</h2>
+              <span id="host-peer-status" class="peer-status"
+                >Connexion...</span
+              >
             </div>
-            <div
-              class="pill-group"
-              id="long-duration-pills"
-              style="margin-top: 8px"
-            >
-              <button class="pill-btn" data-type="time" data-val="300">
-                5 min
-              </button>
-              <button class="pill-btn" data-type="time" data-val="600">
-                10 min
-              </button>
-              <button class="pill-btn" data-type="time" data-val="900">
-                15 min
-              </button>
-              <button class="pill-btn" data-type="time" data-val="1200">
-                20 min
-              </button>
-              <button class="pill-btn" data-type="time" data-val="1800">
-                30 min
-              </button>
-              <button class="pill-btn" data-type="time" data-val="2700">
-                45 min
-              </button>
-            </div>
-          </div>
-
-          <!-- Séries / Intervalles HIIT -->
-          <div>
-            <h2>Séries & Récupération (Intervalles)</h2>
-            <div class="pill-group" id="sets-pills">
-              <button class="pill-btn selected" data-sets="1">1 série</button>
-              <button class="pill-btn" data-sets="2">2×</button>
-              <button class="pill-btn" data-sets="3">3×</button>
-              <button class="pill-btn" data-sets="4">4×</button>
-              <button class="pill-btn" data-sets="6">6×</button>
-            </div>
-            <div id="rest-wrap" class="hidden" style="margin-top: 8px">
-              <div class="muted-small" style="margin-bottom: 6px">
-                Repos entre les séries :
-              </div>
-              <div class="pill-group" id="rest-pills">
-                <button class="pill-btn" data-rest="15">15s</button>
-                <button class="pill-btn selected" data-rest="20">20s</button>
-                <button class="pill-btn" data-rest="30">30s</button>
-                <button class="pill-btn" data-rest="60">60s</button>
+            <div class="session-code-box">
+              <div class="session-code-digits" id="host-code-display">----</div>
+              <div class="header-actions">
+                <button class="btn-small" id="btn-copy-code">Copier</button>
+                <button class="btn-small" id="btn-test-flash">💡 Flash</button>
               </div>
             </div>
+            <p class="muted-small" style="margin-top: 8px">
+              Utilisez <strong>↑ ↓</strong> pour aligner l'ordre de vos GSM de
+              gauche à droite (mode Miroir).
+            </p>
           </div>
 
-          <!-- Délai inter-stimuli -->
-          <div id="delay-wrap">
-            <h2>Délai entre deux lumières</h2>
-            <div class="pill-group" id="delay-pills">
-              <button class="pill-btn selected" data-delay="instant">
-                Instantané (0.1s)
-              </button>
-              <button class="pill-btn" data-delay="random">
-                Aléatoire (0.3–1.2s)
-              </button>
-              <button class="pill-btn" data-delay="course">
-                Course Z2 (2–7s)
-              </button>
+          <div class="card">
+            <div class="row-between">
+              <h2 class="no-margin">Appareils connectés</h2>
+              <span id="total-targets-badge" class="badge-green">1 cible</span>
+            </div>
+            <div id="host-devices-list" class="devices-list"></div>
+          </div>
+        </div>
+
+        <!-- ONGLET 3 : RÉGLAGES & OPTIONS -->
+        <div id="tab-panel-options" class="tab-panel">
+          <div class="card stack-14">
+            <div>
+              <h2>Durée courte / Objectif</h2>
+              <div class="pill-grid-5" id="duration-pills">
+                <button class="pill-btn" data-type="time" data-val="30">
+                  30s
+                </button>
+                <button
+                  class="pill-btn selected"
+                  data-type="time"
+                  data-val="45"
+                >
+                  45s
+                </button>
+                <button class="pill-btn" data-type="time" data-val="60">
+                  60s
+                </button>
+                <button class="pill-btn" data-type="time" data-val="90">
+                  90s
+                </button>
+                <button class="pill-btn" data-type="hits" data-val="30">
+                  30🎯
+                </button>
+              </div>
+              <h2 style="margin-top: 10px">Durée longue (Home-Trainer Z2)</h2>
+              <div class="pill-grid-3" id="long-duration-pills">
+                <button class="pill-btn" data-type="time" data-val="300">
+                  5 min
+                </button>
+                <button class="pill-btn" data-type="time" data-val="600">
+                  10 min
+                </button>
+                <button class="pill-btn" data-type="time" data-val="900">
+                  15 min
+                </button>
+                <button class="pill-btn" data-type="time" data-val="1200">
+                  20 min
+                </button>
+                <button class="pill-btn" data-type="time" data-val="1800">
+                  30 min
+                </button>
+                <button class="pill-btn" data-type="time" data-val="2700">
+                  45 min
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <h2>Séries & Récupération</h2>
+              <div class="pill-grid-5" id="sets-pills">
+                <button class="pill-btn selected" data-sets="1">1×</button>
+                <button class="pill-btn" data-sets="2">2×</button>
+                <button class="pill-btn" data-sets="3">3×</button>
+                <button class="pill-btn" data-sets="4">4×</button>
+                <button class="pill-btn" data-sets="6">6×</button>
+              </div>
+              <div id="rest-wrap" class="hidden" style="margin-top: 8px">
+                <div class="muted-small" style="margin-bottom: 6px">
+                  Repos entre les séries :
+                </div>
+                <div class="pill-grid-4" id="rest-pills">
+                  <button class="pill-btn" data-rest="15">15s</button>
+                  <button class="pill-btn selected" data-rest="20">20s</button>
+                  <button class="pill-btn" data-rest="30">30s</button>
+                  <button class="pill-btn" data-rest="60">60s</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="delay-wrap">
+              <h2>Rythme entre 2 lumières</h2>
+              <div class="pill-grid-3" id="delay-pills">
+                <button class="pill-btn selected" data-delay="instant">
+                  Instantané
+                </button>
+                <button class="pill-btn" data-delay="random">0.3–1.2s</button>
+                <button class="pill-btn" data-delay="course">Z2 (2–7s)</button>
+              </div>
+            </div>
+
+            <div id="nogo-speed-wrap" class="hidden">
+              <h2>Vitesse pièges (No-Go / Stroop)</h2>
+              <div class="pill-grid-3" id="nogo-pills">
+                <button class="pill-btn" data-ms="800">0.8s Pro</button>
+                <button class="pill-btn selected" data-ms="1100">1.1s</button>
+                <button class="pill-btn" data-ms="1500">1.5s</button>
+              </div>
+            </div>
+
+            <div id="breach-wrap" class="hidden">
+              <h2>Fenêtre d'ouverture (Brèche)</h2>
+              <div class="pill-grid-3" id="breach-pills">
+                <button class="pill-btn" data-ms="700">0.7s Sprint</button>
+                <button class="pill-btn selected" data-ms="950">0.95s</button>
+                <button class="pill-btn" data-ms="1250">1.25s</button>
+              </div>
+            </div>
+
+            <div id="stroop-wrap" class="hidden">
+              <h2>Consigne Stroop</h2>
+              <div class="grid-2" id="stroop-pills">
+                <button class="pill-btn selected" data-rule="color">
+                  Suivre COULEUR
+                </button>
+                <button class="pill-btn" data-rule="word">Suivre le MOT</button>
+              </div>
+            </div>
+
+            <div id="timeout-wrap">
+              <h2>Time-out cible verte</h2>
+              <div class="pill-grid-4" id="timeout-pills">
+                <button class="pill-btn selected" data-ms="0">Off</button>
+                <button class="pill-btn" data-ms="1000">1.0s</button>
+                <button class="pill-btn" data-ms="1500">1.5s</button>
+                <button class="pill-btn" data-ms="2500">2.5s</button>
+              </div>
             </div>
           </div>
 
-          <!-- Vitesse des pièges No-Go / Stroop -->
-          <div id="nogo-speed-wrap" class="hidden">
-            <h2>Durée des pièges (No-Go / Stroop)</h2>
-            <div class="pill-group" id="nogo-pills">
-              <button class="pill-btn" data-ms="800">0.8s (Pro)</button>
-              <button class="pill-btn selected" data-ms="1100">1.1s</button>
-              <button class="pill-btn" data-ms="1500">1.5s</button>
+          <div class="card">
+            <div class="toggle-row" id="row-autoscale">
+              <div class="toggle-label">
+                <strong>📈 Difficulté Auto-Scale</strong>
+                <small>-50ms après 5 réussites / +50ms après 2 erreurs</small>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chk-autoscale" />
+                <span class="slider"></span>
+              </label>
             </div>
-          </div>
 
-          <!-- Fenêtre Ouverture de brèche -->
-          <div id="breach-wrap" class="hidden">
-            <h2>Temps d'ouverture de la brèche</h2>
-            <div class="pill-group" id="breach-pills">
-              <button class="pill-btn" data-ms="700">0.7s (Sprint)</button>
-              <button class="pill-btn selected" data-ms="950">0.95s</button>
-              <button class="pill-btn" data-ms="1250">1.25s</button>
-            </div>
-          </div>
-
-          <!-- Règle Stroop -->
-          <div id="stroop-wrap" class="hidden">
-            <h2>Consigne Conflit Stroop</h2>
-            <div class="pill-group" id="stroop-pills">
-              <button class="pill-btn selected" data-rule="color">
-                Suivre la COULEUR
-              </button>
-              <button class="pill-btn" data-rule="word">Suivre le MOT</button>
-            </div>
-          </div>
-
-          <!-- Time-out optionnel Batak -->
-          <div id="timeout-wrap">
-            <h2>Time-out cible verte (disparaît si trop lent)</h2>
-            <div class="pill-group" id="timeout-pills">
-              <button class="pill-btn selected" data-ms="0">Désactivé</button>
-              <button class="pill-btn" data-ms="1000">1.0s</button>
-              <button class="pill-btn" data-ms="1500">1.5s</button>
-              <button class="pill-btn" data-ms="2500">2.5s</button>
-            </div>
-          </div>
-
-          <!-- Interrupteurs globaux -->
-          <div>
             <div class="toggle-row" id="row-crash-alert">
               <div class="toggle-label">
-                <strong>🚨 Alarme « Chute / Freinage »</strong>
-                <small
-                  >Tous les écrans flashent rouge 1.1s : ne rien toucher (-2 pts
-                  sinon)</small
-                >
+                <strong>🚨 Alarme « Chute »</strong>
+                <small>Tout clignote rouge 1.1s : ne rien toucher</small>
               </div>
               <label class="switch">
                 <input type="checkbox" id="chk-crash" />
@@ -375,11 +489,8 @@
 
             <div class="toggle-row">
               <div class="toggle-label">
-                <strong>Inclure ce téléphone (Hôte)</strong>
-                <small
-                  >Sinon, cet écran sert uniquement de tableau de bord
-                  live</small
-                >
+                <strong>Inclure ce GSM (Hôte)</strong>
+                <small>Décochez pour l'utiliser en télécommande pure</small>
               </div>
               <label class="switch">
                 <input type="checkbox" id="chk-include-host" checked />
@@ -389,11 +500,8 @@
 
             <div class="toggle-row">
               <div class="toggle-label">
-                <strong>📷 Détection sans contact (Caméra)</strong>
-                <small
-                  >Active automatiquement sur les GSM configurés en 1 case plein
-                  écran</small
-                >
+                <strong>📷 Sans contact (Caméra)</strong>
+                <small>Sur les GSM en mode 1 case plein écran</small>
               </div>
               <label class="switch">
                 <input type="checkbox" id="chk-contactless" />
@@ -403,11 +511,8 @@
 
             <div class="toggle-row">
               <div class="toggle-label">
-                <strong>📳 Vibrations & 🗣️ Annonces vocales</strong>
-                <small
-                  >Vibration tactile Android + voix sur l'Hôte (10s restantes,
-                  repos)</small
-                >
+                <strong>📳 Vibrations & 🗣️ Voix</strong>
+                <small>Vibration au toucher + annonces vocales Hôte</small>
               </div>
               <label class="switch">
                 <input type="checkbox" id="chk-sensory" checked />
@@ -417,14 +522,25 @@
           </div>
         </div>
 
-        <button class="btn-primary btn-launch" id="btn-start-session">
+        <!-- ONGLET 4 : ROUTINES AUTO & RAPPELS AGENDA .ICS -->
+        <div id="tab-panel-routines" class="tab-panel">
+          <div id="routines-tab-content" class="stack-14"></div>
+        </div>
+      </div>
+
+      <!-- Barre fixe au pouce pour lancer immédiatement -->
+      <div class="lobby-footer">
+        <div class="footer-summary" id="footer-summary">
+          Batak · 45s · 1 cible
+        </div>
+        <button class="btn-primary" id="btn-start-session">
           🚀 LANCER LA SÉRIE
         </button>
       </div>
     </section>
 
     <!-- =========================================================
-       VUE 5 : COMPTE À REBOURS / REPOS ENTRE SÉRIES
+       VUE 5 : COMPTE À REBOURS / REPOS
        ========================================================= -->
     <section id="view-countdown" class="view">
       <div id="countdown-sub" class="countdown-sub"></div>
@@ -433,25 +549,25 @@
     </section>
 
     <!-- =========================================================
-       VUE 6 : ÉCRAN CIBLE UNIFIÉ (1, 2, 4 OU 6 CASES + CHRONO)
+       VUE 6 : ÉCRAN CIBLE UNIFIÉ (1–6 CASES + CHRONO + PAUSE)
        ========================================================= -->
     <section id="view-target" class="view single-zone">
       <div class="target-hud-bar" id="target-hud-bar">
-        <div class="target-pill" id="target-hud-label">CIBLE #1</div>
+        <div class="target-pill" id="target-hud-label">Hôte</div>
 
-        <!-- Chrono synchronisé visible sur CHAQUE appareil -->
         <div class="target-hud-stats" id="target-hud-stats">
           <span id="target-set-badge" class="color-blue hidden">S1/3</span>
           <span id="target-timer" class="color-amber">45s</span>
-          <span id="target-score" class="color-green hidden">0 pt</span>
-          <span id="target-errors" class="color-red hidden">0 err</span>
+          <span id="target-score" class="color-green hidden">0</span>
+          <span id="target-errors" class="color-red hidden">0✕</span>
         </div>
 
         <div class="target-hud-right">
           <div class="target-pill hidden" id="target-hud-cam">📷</div>
-          <button class="target-stop-btn hidden" id="btn-target-stop">
-            ■ STOP
+          <button class="target-pause-btn hidden" id="btn-target-pause">
+            ⏸
           </button>
+          <button class="target-stop-btn hidden" id="btn-target-stop">■</button>
         </div>
       </div>
 
@@ -485,30 +601,31 @@
 
         <div class="card flex-1">
           <div class="row-between">
-            <h2 class="no-margin">État des appareils en direct</h2>
+            <h2 class="no-margin">État en direct</h2>
             <span id="dash-set-info" class="badge-blue"></span>
           </div>
           <div class="live-targets-grid" id="dash-targets-grid"></div>
         </div>
 
-        <button class="btn-danger" id="btn-dash-stop">
-          ■ ARRÊTER LA SÉRIE
-        </button>
+        <div class="grid-2">
+          <button class="btn-secondary" id="btn-dash-pause">⏸ Pause</button>
+          <button class="btn-danger" id="btn-dash-stop">■ Arrêter</button>
+        </div>
       </div>
     </section>
 
     <!-- =========================================================
-       VUE 8 : RÉSULTATS & ANALYSE COGNITIVE
+       VUE 8 : RÉSULTATS, RPE & ANALYSE COGNITIVE
        ========================================================= -->
     <section id="view-results" class="view">
       <div class="header-bar">
-        <div class="brand">🏁 Bilan <span>Série</span></div>
+        <div class="brand">🏁 Bilan</div>
         <div id="res-mode-badge" class="badge-muted"></div>
       </div>
 
       <div class="scroll-container">
         <div id="res-pb-banner" class="pb-banner hidden">
-          🏆 NOUVEAU RECORD PERSONNEL DANS CE MODE !
+          🏆 NOUVEAU RECORD PERSONNEL !
         </div>
 
         <div class="results-grid">
@@ -518,11 +635,11 @@
           </div>
           <div class="result-card">
             <div class="result-val color-blue" id="res-avg-rt">-- ms</div>
-            <div class="result-lbl">Réaction Moyenne</div>
+            <div class="result-lbl">Moyenne</div>
           </div>
           <div class="result-card">
             <div class="result-val color-green" id="res-best-rt">-- ms</div>
-            <div class="result-lbl">Meilleur Temps</div>
+            <div class="result-lbl">Meilleur</div>
           </div>
           <div class="result-card">
             <div class="result-val color-red" id="res-errors">0</div>
@@ -530,27 +647,46 @@
           </div>
           <div class="result-card">
             <div class="result-val color-amber" id="res-missed">0</div>
-            <div class="result-lbl">Ratées / Fermées</div>
+            <div class="result-lbl">Ratées</div>
           </div>
         </div>
 
-        <!-- Dérive cognitive (1re moitié vs 2e moitié) -->
-        <div class="card" id="res-drift-card">
-          <h2>Indice de dérive cognitive (Fatigue)</h2>
+        <!-- Tag Contexte & Fatigue RPE (Hôte uniquement) -->
+        <div class="card stack-10" id="res-meta-card">
+          <h2>Contexte & Fatigue (pour l'historique / CSV)</h2>
+          <div class="pill-grid-4" id="res-context-pills">
+            <button class="pill-btn" data-ctx="Frais">À frais</button>
+            <button class="pill-btn" data-ctx="Avant vélo">Avant vélo</button>
+            <button class="pill-btn" data-ctx="En Z2">En Z2</button>
+            <button class="pill-btn" data-ctx="Après vélo">Après vélo</button>
+          </div>
+          <div class="row-between no-margin" style="margin-top: 4px">
+            <span class="muted-small"
+              >Fatigue ressentie (1 = frais, 5 = cuit) :</span
+            >
+          </div>
+          <div class="pill-grid-5" id="res-rpe-pills">
+            <button class="pill-btn" data-rpe="1">1</button>
+            <button class="pill-btn" data-rpe="2">2</button>
+            <button class="pill-btn" data-rpe="3">3</button>
+            <button class="pill-btn" data-rpe="4">4</button>
+            <button class="pill-btn" data-rpe="5">5</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Dérive cognitive (Début vs Fin)</h2>
           <div id="res-drift-text" class="drift-summary">--</div>
         </div>
 
-        <!-- Temps de réaction par appareil (Asymétrie) -->
-        <div class="card" id="res-devices-card">
-          <h2>Temps de réaction par appareil (Asymétrie)</h2>
+        <div class="card">
+          <h2>Chrono par appareil (Asymétrie)</h2>
           <div id="res-devices-list" class="device-stats-list"></div>
         </div>
 
         <div id="res-host-actions" class="res-actions">
-          <button class="btn-primary" id="btn-replay">
-            🔄 Rejouer immédiatement
-          </button>
-          <div class="btn-row">
+          <button class="btn-primary" id="btn-replay">🔄 Rejouer</button>
+          <div class="grid-2">
             <button class="btn-secondary" id="btn-export-csv">
               ⬇️ Export CSV
             </button>
@@ -559,7 +695,7 @@
             </button>
           </div>
           <button class="btn-secondary" id="btn-back-lobby">
-            ⚙️ Modifier les paramètres
+            ⚙️ Retour au salon
           </button>
         </div>
 

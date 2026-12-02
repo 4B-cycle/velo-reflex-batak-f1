@@ -4,7 +4,7 @@ const sw = /** @type {ServiceWorkerGlobalScope} */ (
   /** @type {unknown} */ (self)
 );
 
-const CACHE_NAME = "veloreflex-cache-v4";
+const CACHE_NAME = "veloreflex-cache-v5";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
@@ -14,9 +14,11 @@ const ASSETS_TO_CACHE = [
   "./js/state.js",
   "./js/hardware.js",
   "./js/storage.js",
-  "./js/network.js",
   "./js/target-ui.js",
+  "./js/network.js",
   "./js/engine.js",
+  "./js/guide.js",
+  "./js/routines.js",
   "./js/main.js",
   "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js",
 ];

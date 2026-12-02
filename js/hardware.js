@@ -1,8 +1,5 @@
 import { $, AppState, showToast } from "./state.js";
 
-/* =========================================================================
-   MOTEUR AUDIO (Web Audio API — 0 fichier externe)
-   ========================================================================= */
 export const AudioEngine = {
   /** @type {AudioContext | null} */
   ctx: null,
@@ -83,9 +80,6 @@ export const AudioEngine = {
   },
 };
 
-/* =========================================================================
-   VIBRATION & SYNTHÈSE VOCALE
-   ========================================================================= */
 /** @param {number | number[]} pattern */
 export function triggerVibrate(pattern) {
   if (!AppState.config.sensory) return;
@@ -107,9 +101,6 @@ export function speak(text) {
   } catch (_) {}
 }
 
-/* =========================================================================
-   WAKE LOCK (EMPÊCHE LA MISE EN VEILLE)
-   ========================================================================= */
 export const WakeLockManager = {
   /** @type {any} */
   sentinel: null,
@@ -140,9 +131,6 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-/* =========================================================================
-   DÉTECTION SANS CONTACT (CAMÉRA FRONTALE VIA CANVAS — MODE 1 CASE)
-   ========================================================================= */
 export const ContactlessSensor = {
   /** @type {MediaStream | null} */
   stream: null,

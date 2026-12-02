@@ -2,6 +2,8 @@ import {
   $,
   AppState,
   PEER_PREFIX,
+  ensureDeviceInOrder,
+  removeDeviceFromOrder,
   showToast,
   showView,
   splitTargetId,
@@ -11,6 +13,7 @@ import {
   buildLocalTargetGrid,
   handleLocalDeviceCommand,
   renderCountdownScreen,
+  setPauseOverlay,
   updateTargetClockHUD,
 } from "./target-ui.js";
 
@@ -42,11 +45,13 @@ export function initHostPeer() {
   cleanupPeer();
   AppState.role = "host";
   AppState.guests.clear();
+  AppState.deviceOrder = ["host"];
   $("host-peer-status").textContent = "Connexion P2P...";
   $("host-code-display").textContent = "----";
+  $("host-code-header").textContent = "----";
 
   if (!PeerCtor) {
-    $("host-peer-status").textContent = "Hors-ligne (Solo prêt)";
+    $("host-peer-status").textContent = "Hors-ligne (Solo)";
     hooks.onPeersChanged();
     return;
   }
@@ -59,6 +64,7 @@ export function initHostPeer() {
     peer.on("open", () => {
       AppState.sessionCode = code;
       $("host-code-display").textContent = code;
+      $("host-code-header").textContent = code;
       $("host-peer-status").textContent = "● En ligne";
       $("host-peer-status").style.color = "var(--green)";
       hooks.onPeersChanged();
@@ -75,6 +81,7 @@ export function initHostPeer() {
           conn,
         };
         AppState.guests.set(conn.peer, guest);
+        ensureDeviceInOrder(conn.peer);
 
         conn.send({
           type: "WELCOME",
@@ -98,6 +105,7 @@ export function initHostPeer() {
         const g = AppState.guests.get(conn.peer);
         if (g) {
           AppState.guests.delete(conn.peer);
+          removeDeviceFromOrder(conn.peer);
           showToast(`${g.name} déconnecté`);
           hooks.onPeersChanged();
         }
@@ -109,7 +117,7 @@ export function initHostPeer() {
         peer.destroy();
         tryCreate();
       } else {
-        $("host-peer-status").textContent = "Hors-ligne (Solo prêt)";
+        $("host-peer-status").textContent = "Hors-ligne (Solo)";
         $("host-peer-status").style.color = "var(--amber)";
       }
     });
@@ -126,10 +134,7 @@ function getNextTargetNumber() {
   return n;
 }
 
-/**
- * Supprime / déconnecte proprement un téléphone Invité depuis l'Hôte
- * @param {string} peerId
- */
+/** @param {string} peerId */
 export function kickGuest(peerId) {
   const g = AppState.guests.get(peerId);
   if (!g) return;
@@ -142,14 +147,12 @@ export function kickGuest(peerId) {
     }, 80);
   } catch (_) {}
   AppState.guests.delete(peerId);
-  showToast(`${g.name} retiré de la session`);
+  removeDeviceFromOrder(peerId);
+  showToast(`${g.name} retiré`);
   hooks.onPeersChanged();
 }
 
-/**
- * Fait flasher un appareil précis pour l'identifier visuellement
- * @param {string} deviceId
- */
+/** @param {string} deviceId */
 export function flashSingleDevice(deviceId) {
   if (deviceId === "host") {
     AudioEngine.hit();
@@ -164,10 +167,7 @@ export function flashSingleDevice(deviceId) {
   }
 }
 
-/**
- * Envoie la config individuelle mise à jour à un Invité (nom, cases, sans-contact)
- * @param {string} peerId
- */
+/** @param {string} peerId */
 export function syncGuestConfig(peerId) {
   const g = AppState.guests.get(peerId);
   if (!g || !g.conn || !g.conn.open) return;
@@ -219,6 +219,7 @@ export function connectAsGuest(code) {
     conn.on("data", (/** @type {any} */ msg) => handleGuestMessage(msg));
 
     conn.on("close", () => {
+      setPauseOverlay(false, false);
       ContactlessSensor.disable();
       WakeLockManager.release();
       if (AppState.role === "guest") {
@@ -247,6 +248,7 @@ export function cleanupPeer() {
     AppState.peer = null;
   }
   AppState.guests.clear();
+  AppState.deviceOrder = ["host"];
 }
 
 /** @param {any} payload */
@@ -294,6 +296,7 @@ async function handleGuestMessage(msg) {
       $("guest-badge-num").textContent = AppState.guestName;
       $("target-hud-label").textContent = AppState.guestName;
       $("btn-target-stop").classList.add("hidden");
+      $("btn-target-pause").classList.add("hidden");
       $("target-score").classList.add("hidden");
       $("target-errors").classList.add("hidden");
       updateGuestWaitInfo(msg.zones || 1);
@@ -316,6 +319,7 @@ async function handleGuestMessage(msg) {
 
     case "KICKED":
       AppState.role = null;
+      setPauseOverlay(false, false);
       ContactlessSensor.disable();
       WakeLockManager.release();
       showToast("Retiré de la session par l'Hôte");
@@ -340,6 +344,7 @@ async function handleGuestMessage(msg) {
       break;
 
     case "COUNTDOWN":
+      setPauseOverlay(false, false);
       showView("view-countdown");
       renderCountdownScreen(msg.value, msg.sub || "", msg.hint || "");
       if (msg.value === "GO!") AudioEngine.go();
@@ -347,20 +352,32 @@ async function handleGuestMessage(msg) {
       break;
 
     case "REST":
+      setPauseOverlay(false, false);
       ContactlessSensor.disarm();
       showView("view-countdown");
       renderCountdownScreen(
         msg.timeStr,
-        "RÉCUPÉRATION",
-        `Série ${msg.nextSet} / ${msg.totalSets}`,
+        msg.sub || "RÉCUPÉRATION",
+        msg.hint || "",
       );
       if (msg.tick) AudioEngine.tick();
       break;
 
     case "START_TARGET":
+      setPauseOverlay(false, false);
       buildLocalTargetGrid(msg.zones || 1);
       $("target-hud-label").textContent = msg.name || AppState.guestName;
       showView("view-target");
+      break;
+
+    case "PAUSED":
+      ContactlessSensor.disarm();
+      handleLocalDeviceCommand({ type: "OFF", zone: "all" });
+      setPauseOverlay(true, false);
+      break;
+
+    case "RESUMED":
+      setPauseOverlay(false, false);
       break;
 
     case "CLOCK":
@@ -376,11 +393,13 @@ async function handleGuestMessage(msg) {
       break;
 
     case "END":
+      setPauseOverlay(false, false);
       ContactlessSensor.disarm();
       hooks.onGuestEnd(msg.stats);
       break;
 
     case "LOBBY":
+      setPauseOverlay(false, false);
       ContactlessSensor.disarm();
       showView("view-guest-wait");
       break;

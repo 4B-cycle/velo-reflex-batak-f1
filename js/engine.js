@@ -3,6 +3,7 @@ import {
   AppState,
   MODE_META,
   formatClock,
+  getOrderedDevices,
   showToast,
   showView,
   splitTargetId,
@@ -17,6 +18,7 @@ import { broadcastGuests, sendToDevice, sendToTarget } from "./network.js";
 import {
   buildLocalTargetGrid,
   renderCountdownScreen,
+  setPauseOverlay,
   updateTargetClockHUD,
 } from "./target-ui.js";
 import { computeAnalytics, saveSessionToHistory } from "./storage.js";
@@ -38,7 +40,7 @@ function addGameTimer(fn, ms) {
     AppState.game.timers = AppState.game.timers.filter(
       (/** @type {any} */ t) => t !== id,
     );
-    if (AppState.game.running) fn();
+    if (AppState.game.running && !AppState.game.paused) fn();
   }, ms);
   AppState.game.timers.push(id);
   return id;
@@ -53,19 +55,16 @@ function clearGameTimers() {
   }
 }
 
-/**
- * Calcule le délai avant le prochain stimulus selon la config
- */
 function getInterStimulusDelay() {
   const mode = AppState.config.mode;
   const delayMode = AppState.config.delayMode;
   if (mode === "bet" || delayMode === "course") {
-    return 2000 + Math.floor(Math.random() * 5000); // 2s à 7s imprévisible
+    return 2000 + Math.floor(Math.random() * 5000);
   }
   if (delayMode === "random") {
-    return 300 + Math.floor(Math.random() * 900); // 0.3s à 1.2s
+    return 300 + Math.floor(Math.random() * 900);
   }
-  return 90; // Instantané
+  return 90;
 }
 
 /** @param {string} deviceId */
@@ -75,28 +74,66 @@ function getDeviceName(deviceId) {
   return g ? g.name : "Inconnu";
 }
 
-export async function startSession() {
+/**
+ * Applique la configuration d'un bloc de routine dans AppState.config
+ * @param {any} block
+ */
+function applyRoutineBlockConfig(block) {
+  const cfg = AppState.config;
+  cfg.mode = block.mode || "batak";
+  cfg.goalType = block.goalType || "time";
+  cfg.goalValue = block.goalValue || 45;
+  cfg.sets = block.sets || 1;
+  cfg.restSec = block.restSec || 20;
+  cfg.delayMode =
+    block.delayMode || (cfg.mode === "bet" ? "course" : "instant");
+  if (block.noGoMs) cfg.noGoMs = block.noGoMs;
+  if (block.breachMs) cfg.breachMs = block.breachMs;
+  if (block.stroopRule) cfg.stroopRule = block.stroopRule;
+  if (typeof block.crashAlert === "boolean") cfg.crashAlert = block.crashAlert;
+  if (typeof block.autoScale === "boolean") cfg.autoScale = block.autoScale;
+
+  AppState.game.liveNoGoMs = cfg.noGoMs;
+  AppState.game.liveBreachMs = cfg.breachMs;
+  AppState.game.streakGood = 0;
+  AppState.game.streakBad = 0;
+}
+
+/**
+ * Lance une routine multi-blocs mains libres
+ * @param {any} routine
+ */
+export async function startRoutine(routine) {
+  if (!routine || !routine.blocks || routine.blocks.length === 0) return;
+  AppState.lastRoutineLaunched = routine;
+  AppState.game.routine = {
+    name: routine.name,
+    blocks: routine.blocks,
+    blockIdx: 0,
+  };
+  applyRoutineBlockConfig(routine.blocks[0]);
+  await startSession(true);
+}
+
+/**
+ * Démarre une série simple (ou le 1er bloc d'une routine)
+ * @param {boolean} [isRoutineStart]
+ */
+export async function startSession(isRoutineStart = false) {
   AudioEngine.init();
   await WakeLockManager.acquire();
 
-  const cfg = AppState.config;
-
-  /** @type {Array<{ id: string, name: string, zones: number }>} */
-  const devices = [];
-  if (cfg.includeHost) {
-    devices.push({
-      id: "host",
-      name: AppState.hostDevice.name,
-      zones: AppState.hostDevice.zones,
-    });
+  if (!isRoutineStart) {
+    AppState.game.routine = null;
+    AppState.lastRoutineLaunched = null;
   }
-  AppState.guests.forEach((/** @type {any} */ g) => {
-    devices.push({ id: g.id, name: g.name, zones: g.zones });
-  });
+
+  const cfg = AppState.config;
+  const activeDevices = getOrderedDevices().filter((d) => d.active);
 
   /** @type {string[]} */
   const targets = [];
-  devices.forEach((dev) => {
+  activeDevices.forEach((dev) => {
     for (let z = 0; z < dev.zones; z++) {
       targets.push(`${dev.id}:${z}`);
     }
@@ -106,19 +143,21 @@ export async function startSession() {
     showToast("Aucune cible active ! Activez l'Hôte ou connectez un GSM.");
     return;
   }
-  if (
-    (cfg.mode === "peripheral" ||
-      cfg.mode === "mirror" ||
-      cfg.mode === "breach") &&
-    targets.length < 2
-  ) {
+
+  // Vérification si la session ou un bloc de routine exige >= 2 cibles
+  const modesUsed = AppState.game.routine
+    ? AppState.game.routine.blocks.map((/** @type {any} */ b) => b.mode)
+    : [cfg.mode];
+  const needsTwo = modesUsed.some((/** @type {string} */ m) =>
+    ["peripheral", "mirror", "breach"].includes(m),
+  );
+  if (needsTwo && targets.length < 2) {
     showToast(
-      `${MODE_META[cfg.mode].label} nécessite au moins 2 cases au total.`,
+      "Mettez au moins 2 cases (onglet GSM) ou connectez un 2e téléphone.",
     );
     return;
   }
 
-  // Caméra sans contact sur l'Hôte uniquement si inclus + 1 case
   const hostContactless =
     cfg.includeHost && cfg.contactless && AppState.hostDevice.zones === 1;
   if (hostContactless) {
@@ -131,15 +170,21 @@ export async function startSession() {
 
   const g = AppState.game;
   clearGameTimers();
+  setPauseOverlay(false, true);
   g.running = true;
+  g.paused = false;
   g.inRest = false;
   g.currentSet = 1;
-  g.devices = devices;
+  g.devices = activeDevices;
   g.targets = targets;
   g.stimCounter = 0;
   g.activeStimuli.clear();
   g.lastTargetId = null;
   g.lastCrashAt = 0;
+  g.liveNoGoMs = cfg.noGoMs;
+  g.liveBreachMs = cfg.breachMs;
+  g.streakGood = 0;
+  g.streakBad = 0;
   g.score = 0;
   g.validHits = 0;
   g.setValidHits = 0;
@@ -151,38 +196,75 @@ export async function startSession() {
   g.simonStep = 0;
   g.simonAccepting = false;
   g.simonSuccessCount = 0;
-  g.mirrorExpected = null;
   g.sessionStartTime = performance.now();
 
   launchSetCountdown();
 }
 
+/**
+ * Met en pause ou reprend la session en cours (utile en BET Z2)
+ */
+export function togglePauseSession() {
+  const g = AppState.game;
+  if (!g.running || g.inRest) return;
+
+  if (!g.paused) {
+    g.paused = true;
+    g.pausedAt = performance.now();
+    clearGameTimers();
+    ContactlessSensor.disarm();
+    g.activeStimuli.clear();
+    g.devices.forEach((/** @type {any} */ dev) =>
+      sendToDevice(dev.id, { type: "OFF", zone: "all" }),
+    );
+    g.targets.forEach((/** @type {string} */ t) =>
+      updateDashboardCell(t, null),
+    );
+    setPauseOverlay(true, true);
+    broadcastGuests({ type: "PAUSED" });
+    speak("Pause");
+  } else {
+    const delta = performance.now() - g.pausedAt;
+    g.setStartTime += delta;
+    g.sessionStartTime += delta;
+    g.paused = false;
+    setPauseOverlay(false, true);
+    broadcastGuests({ type: "RESUMED" });
+    AudioEngine.go();
+    startSetClockLoop();
+    addGameTimer(() => spawnNextStimulus(), 600);
+  }
+}
+
 function launchSetCountdown() {
   const g = AppState.game;
   const cfg = AppState.config;
+  const modeLbl = MODE_META[cfg.mode].label;
+  const blockTag = g.routine
+    ? `BLOC ${g.routine.blockIdx + 1}/${g.routine.blocks.length} · `
+    : "";
   const sub =
     cfg.sets > 1
-      ? `SÉRIE ${g.currentSet} / ${cfg.sets}`
-      : MODE_META[cfg.mode].label;
-  const steps = ["3", "2", "1", "GO!"];
+      ? `${blockTag}SÉRIE ${g.currentSet}/${cfg.sets}`
+      : `${blockTag}${modeLbl}`;
+  const hint =
+    cfg.mode === "stroop"
+      ? cfg.stroopRule === "word"
+        ? "Consigne : SUIVRE LE MOT"
+        : "Consigne : SUIVRE LA COULEUR"
+      : modeLbl;
 
+  const steps = ["3", "2", "1", "GO!"];
   showView("view-countdown");
-  if (cfg.sets > 1) speak(`Série ${g.currentSet}`);
+  if (g.routine && g.currentSet === 1) speak(modeLbl.replace(/^\d+\.\s*/, ""));
+  else if (cfg.sets > 1) speak(`Série ${g.currentSet}`);
 
   steps.forEach((val, idx) => {
     addGameTimer(() => {
-      renderCountdownScreen(
-        val,
-        sub,
-        cfg.mode === "stroop"
-          ? cfg.stroopRule === "word"
-            ? "Consigne : SUIVRE LE MOT"
-            : "Consigne : SUIVRE LA COULEUR"
-          : "",
-      );
+      renderCountdownScreen(val, sub, hint);
       if (val === "GO!") AudioEngine.go();
       else AudioEngine.tick();
-      broadcastGuests({ type: "COUNTDOWN", value: val, sub });
+      broadcastGuests({ type: "COUNTDOWN", value: val, sub, hint });
     }, idx * 750);
   });
 
@@ -198,7 +280,6 @@ function beginSetLoop() {
   g.announcedTenSec = false;
   g.lastClockBroadcast = 0;
 
-  // Chaque Invité démarre avec son propre nombre de cases
   AppState.guests.forEach((/** @type {any} */ guest) => {
     sendToDevice(guest.id, {
       type: "START_TARGET",
@@ -211,6 +292,7 @@ function beginSetLoop() {
     buildLocalTargetGrid(AppState.hostDevice.zones);
     $("target-hud-label").textContent = AppState.hostDevice.name;
     $("btn-target-stop").classList.remove("hidden");
+    $("btn-target-pause").classList.remove("hidden");
     showView("view-target");
   } else {
     buildHostDashboardGrid();
@@ -221,10 +303,17 @@ function beginSetLoop() {
   }
 
   syncClockAndHUD(true);
+  startSetClockLoop();
+  spawnNextStimulus();
+}
 
+function startSetClockLoop() {
+  const g = AppState.game;
+  const cfg = AppState.config;
   if (g.clockInterval) clearInterval(g.clockInterval);
+
   g.clockInterval = setInterval(() => {
-    if (!g.running || g.inRest) return;
+    if (!g.running || g.inRest || g.paused) return;
     const elapsedSec = (performance.now() - g.setStartTime) / 1000;
 
     if (cfg.goalType === "time") {
@@ -245,8 +334,6 @@ function beginSetLoop() {
     }
     syncClockAndHUD(false);
   }, 200);
-
-  spawnNextStimulus();
 }
 
 function finishCurrentSet() {
@@ -256,46 +343,131 @@ function finishCurrentSet() {
   ContactlessSensor.disarm();
   g.activeStimuli.clear();
 
+  // 1) Encore des séries dans le bloc actuel ?
   if (g.currentSet < cfg.sets) {
-    g.inRest = true;
     g.currentSet += 1;
-    let remRest = cfg.restSec;
+    runRestPeriod(
+      cfg.restSec,
+      "RÉCUPÉRATION",
+      `Série ${g.currentSet} / ${cfg.sets}`,
+    );
+    return;
+  }
 
-    AudioEngine.finish();
-    speak(`Récupération ${remRest} secondes`);
-    showView("view-countdown");
+  // 2) En mode Routine : encore un bloc suivant ?
+  if (g.routine && g.routine.blockIdx < g.routine.blocks.length - 1) {
+    g.routine.blockIdx += 1;
+    const nextBlock = g.routine.blocks[g.routine.blockIdx];
+    applyRoutineBlockConfig(nextBlock);
+    g.currentSet = 1;
+    const nextName = MODE_META[nextBlock.mode].label;
+    const pauseSec = nextBlock.blockRestSec || 25;
+    runRestPeriod(
+      pauseSec,
+      `BLOC ${g.routine.blockIdx + 1}/${g.routine.blocks.length}`,
+      `Suivant : ${nextName}`,
+    );
+    return;
+  }
 
-    const updateRest = () => {
-      const timeStr = `${remRest}s`;
-      renderCountdownScreen(
-        timeStr,
-        "RÉCUPÉRATION",
-        `Prochaine : Série ${g.currentSet} / ${cfg.sets}`,
-      );
-      broadcastGuests({
-        type: "REST",
-        timeStr,
-        nextSet: g.currentSet,
-        totalSets: cfg.sets,
-        tick: remRest <= 3 && remRest > 0,
-      });
-      if (remRest <= 3 && remRest > 0) AudioEngine.tick();
-    };
+  // 3) Fin totale
+  endSession();
+}
 
-    updateRest();
-    g.clockInterval = setInterval(() => {
-      if (!g.running) return;
-      remRest -= 1;
-      if (remRest <= 0) {
-        clearInterval(g.clockInterval);
-        g.clockInterval = null;
-        launchSetCountdown();
+/**
+ * @param {number} restSec
+ * @param {string} subTitle
+ * @param {string} hintText
+ */
+function runRestPeriod(restSec, subTitle, hintText) {
+  const g = AppState.game;
+  g.inRest = true;
+  let remRest = restSec;
+
+  AudioEngine.finish();
+  speak(
+    `Récupération ${remRest} secondes. ${hintText.replace(/^\d+\.\s*/, "")}`,
+  );
+  showView("view-countdown");
+
+  const updateRest = () => {
+    const timeStr = formatClock(remRest);
+    renderCountdownScreen(timeStr, subTitle, hintText);
+    broadcastGuests({
+      type: "REST",
+      timeStr,
+      sub: subTitle,
+      hint: hintText,
+      tick: remRest <= 3 && remRest > 0,
+    });
+    if (remRest <= 3 && remRest > 0) AudioEngine.tick();
+  };
+
+  updateRest();
+  g.clockInterval = setInterval(() => {
+    if (!g.running) return;
+    remRest -= 1;
+    if (remRest <= 0) {
+      clearInterval(g.clockInterval);
+      g.clockInterval = null;
+      launchSetCountdown();
+    } else {
+      updateRest();
+    }
+  }, 1000);
+}
+
+/**
+ * Difficulté adaptative (Auto-Scale) sur Go/No-Go, BET, Stroop et Brèche
+ * @param {boolean} isGood
+ */
+function adjustAutoScale(isGood) {
+  const cfg = AppState.config;
+  const g = AppState.game;
+  if (
+    !cfg.autoScale ||
+    !["gonogo", "bet", "stroop", "breach"].includes(cfg.mode)
+  )
+    return;
+
+  if (isGood) {
+    g.streakGood += 1;
+    g.streakBad = 0;
+    if (g.streakGood >= 5) {
+      g.streakGood = 0;
+      if (cfg.mode === "breach") {
+        const next = Math.max(450, g.liveBreachMs - 50);
+        if (next !== g.liveBreachMs) {
+          g.liveBreachMs = next;
+          showToast(`⚡ Auto-Scale : brèche ${next} ms`, 1400);
+        }
       } else {
-        updateRest();
+        const next = Math.max(500, g.liveNoGoMs - 50);
+        if (next !== g.liveNoGoMs) {
+          g.liveNoGoMs = next;
+          showToast(`⚡ Auto-Scale : piège ${next} ms`, 1400);
+        }
       }
-    }, 1000);
+    }
   } else {
-    endSession();
+    g.streakBad += 1;
+    g.streakGood = 0;
+    if (g.streakBad >= 2) {
+      g.streakBad = 0;
+      if (cfg.mode === "breach") {
+        const next = Math.min(1800, g.liveBreachMs + 50);
+        if (next !== g.liveBreachMs) {
+          g.liveBreachMs = next;
+          showToast(`Auto-Scale : brèche ${next} ms`, 1400);
+        }
+      } else {
+        const next = Math.min(2000, g.liveNoGoMs + 50);
+        if (next !== g.liveNoGoMs) {
+          g.liveNoGoMs = next;
+          showToast(`Auto-Scale : piège ${next} ms`, 1400);
+        }
+      }
+    }
   }
 }
 
@@ -340,10 +512,7 @@ function updateDashboardCell(targetId, color) {
   cell.className = "dash-cell" + (color ? ` lit-${color}` : "");
 }
 
-/**
- * Met à jour l'affichage temps/score local et synchronise le chrono vers TOUS les Invités
- * @param {boolean} forceBroadcast
- */
+/** @param {boolean} forceBroadcast */
 function syncClockAndHUD(forceBroadcast) {
   const g = AppState.game;
   const cfg = AppState.config;
@@ -355,24 +524,27 @@ function syncClockAndHUD(forceBroadcast) {
     timeStr = formatClock(cfg.goalValue - elapsedSec);
     timeLbl = "Restant";
   } else {
-    timeStr = `${Math.max(0, cfg.goalValue - g.setValidHits)} rest.`;
+    timeStr = `${Math.max(0, cfg.goalValue - g.setValidHits)}🎯`;
     timeLbl = "Cibles";
   }
 
-  const setInfo = cfg.sets > 1 ? `S${g.currentSet}/${cfg.sets}` : "";
+  let setInfo = "";
+  if (g.routine)
+    setInfo = `B${g.routine.blockIdx + 1}/${g.routine.blocks.length}`;
+  if (cfg.sets > 1)
+    setInfo = setInfo
+      ? `${setInfo}·S${g.currentSet}`
+      : `S${g.currentSet}/${cfg.sets}`;
 
-  // Dashboard télécommande
   $("dash-timer").textContent = timeStr;
   $("dash-timer-lbl").textContent = timeLbl;
   $("dash-score").textContent = String(g.score);
   $("dash-errors").textContent = String(g.errors);
 
-  // HUD Hôte cible
   if (cfg.includeHost) {
     updateTargetClockHUD(timeStr, setInfo, g.score, g.errors);
   }
 
-  // Synchronisation du chrono sur chaque GSM Invité (toutes les 500ms ou sur changement)
   const now = performance.now();
   if (forceBroadcast || now - g.lastClockBroadcast >= 500) {
     g.lastClockBroadcast = now;
@@ -410,9 +582,6 @@ function pickRandomTarget(excludeList = []) {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-/**
- * Événement aléatoire : Alarme Chute / Freinage d'urgence (tous les écrans rouges)
- */
 function triggerCrashAlert() {
   const g = AppState.game;
   const stimId = ++g.stimCounter;
@@ -443,7 +612,6 @@ function triggerCrashAlert() {
   if (!AppState.config.includeHost) AudioEngine.alarm();
 
   addGameTimer(() => {
-    // Si personne n'a touché pendant les 1100ms, inhibition réussie
     const first = g.activeStimuli.values().next().value;
     if (first && first.stimId === stimId) {
       g.activeStimuli.clear();
@@ -462,7 +630,7 @@ function triggerCrashAlert() {
 function spawnNextStimulus() {
   const g = AppState.game;
   const cfg = AppState.config;
-  if (!g.running || g.inRest) return;
+  if (!g.running || g.inRest || g.paused) return;
 
   if (cfg.goalType === "hits" && g.setValidHits >= cfg.goalValue) {
     finishCurrentSet();
@@ -472,7 +640,6 @@ function spawnNextStimulus() {
   g.activeStimuli.clear();
   const mode = cfg.mode;
 
-  // Vérifie si l'Alarme Chute doit se déclencher (Batak, Go/No-Go, BET, Stroop)
   const crashEligible = ["batak", "gonogo", "bet", "stroop"].includes(mode);
   if (
     cfg.crashAlert &&
@@ -484,7 +651,7 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 1. BATAK CLASSIQUE ---
+  // 1. BATAK
   if (mode === "batak") {
     const tId = pickRandomTarget(
       g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : [],
@@ -499,13 +666,10 @@ function spawnNextStimulus() {
       interactive: true,
     });
     updateDashboardCell(tId, "green");
-
-    if (cfg.timeoutMs > 0) {
-      scheduleTimeout(tId, stimId, "green", cfg.timeoutMs);
-    }
+    if (cfg.timeoutMs > 0) scheduleTimeout(tId, stimId, "green", cfg.timeoutMs);
   }
 
-  // --- 2. CYCLISME GO / NO-GO ---
+  // 2. GO / NO-GO
   else if (mode === "gonogo") {
     const tId = pickRandomTarget(
       g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : [],
@@ -519,17 +683,14 @@ function spawnNextStimulus() {
     sendToTarget(tId, { type: "LIGHT", stimId, color, interactive: true });
     updateDashboardCell(tId, color);
 
-    if (isTrap) {
-      scheduleTrapClear(tId, stimId, cfg.noGoMs);
-    } else if (cfg.timeoutMs > 0) {
+    if (isTrap) scheduleTrapClear(tId, stimId, g.liveNoGoMs);
+    else if (cfg.timeoutMs > 0)
       scheduleTimeout(tId, stimId, "green", cfg.timeoutMs);
-    }
   }
 
-  // --- 3. VISION PÉRIPHÉRIQUE (PELOTON) ---
+  // 3. VISION PÉRIPHÉRIQUE
   else if (mode === "peripheral") {
     const tGreen = pickRandomTarget([]);
-    // Favorise un appareil différent si 2+ appareils sont connectés
     const greenDev = splitTargetId(tGreen).deviceId;
     const otherDevTargets = g.targets.filter(
       (/** @type {string} */ t) => splitTargetId(t).deviceId !== greenDev,
@@ -559,7 +720,7 @@ function spawnNextStimulus() {
     updateDashboardCell(tBlue, "blue");
   }
 
-  // --- 4. SÉQUENCE MÉMOIRE (SIMON) ---
+  // 4. SIMON
   else if (mode === "simon") {
     g.simonAccepting = false;
     g.simonStep = 0;
@@ -639,7 +800,7 @@ function spawnNextStimulus() {
     );
   }
 
-  // --- 5. BET LONG Z2 (HOME-TRAINER) ---
+  // 5. BET LONG Z2
   else if (mode === "bet") {
     const tId = pickRandomTarget(
       g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : [],
@@ -653,12 +814,10 @@ function spawnNextStimulus() {
     let isHitTarget = true;
 
     if (roll < 0.28) {
-      // Piège rouge classique
       color = "red";
       label = "STOP !";
       isHitTarget = false;
     } else if (roll < 0.45) {
-      // Conflit Stroop (règle couleur : vert + "STOP" = toucher, rouge + "GO" = ne pas toucher)
       if (Math.random() < 0.5) {
         color = "green";
         label = "STOP";
@@ -680,23 +839,19 @@ function spawnNextStimulus() {
     });
     updateDashboardCell(tId, color);
 
-    if (!isHitTarget) {
-      scheduleTrapClear(tId, stimId, cfg.noGoMs);
-    } else {
-      // Auto-timeout de 2.5s en BET Z2 pour ne jamais bloquer si le cycliste boit
+    if (!isHitTarget) scheduleTrapClear(tId, stimId, g.liveNoGoMs);
+    else
       scheduleTimeout(
         tId,
         stimId,
         color,
         cfg.timeoutMs > 0 ? cfg.timeoutMs : 2500,
       );
-    }
   }
 
-  // --- 6. OUVERTURE DE BRÈCHE (SPRINT / PLACEMENT) ---
+  // 6. OUVERTURE DE BRÈCHE
   else if (mode === "breach") {
     const stimId = ++g.stimCounter;
-    // Phase 1 : tout le peloton est bloqué (toutes les cases en rouge)
     g.targets.forEach((/** @type {string} */ tId) => {
       g.activeStimuli.set(tId, { stimId, color: "red", isHitTarget: false });
       updateDashboardCell(tId, "red");
@@ -712,11 +867,10 @@ function spawnNextStimulus() {
       });
     });
 
-    // Phase 2 : après un délai aléatoire, UNE brèche verte s'ouvre brièvement
     const waitMs = 450 + Math.floor(Math.random() * 950);
     addGameTimer(() => {
       const check = g.activeStimuli.values().next().value;
-      if (!check || check.stimId !== stimId) return; // Déjà déclenché par une erreur rouge
+      if (!check || check.stimId !== stimId) return;
 
       const openTarget = pickRandomTarget(
         g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : [],
@@ -724,7 +878,6 @@ function spawnNextStimulus() {
       g.lastTargetId = openTarget;
       const openStimId = ++g.stimCounter;
 
-      // Met à jour tous les stimId pour l'ouverture
       g.targets.forEach((/** @type {string} */ tId) => {
         const isGap = tId === openTarget;
         g.activeStimuli.set(tId, {
@@ -755,22 +908,22 @@ function spawnNextStimulus() {
         }
       });
 
-      // Fermeture de la brèche si non touchée à temps
       addGameTimer(() => {
         const gap = g.activeStimuli.get(openTarget);
         if (gap && gap.stimId === openStimId) {
           g.activeStimuli.clear();
           g.missed += 1;
           recordEvent(openTarget, "green", "miss", 0);
+          adjustAutoScale(false);
           AudioEngine.miss();
           syncClockAndHUD(true);
           addGameTimer(() => spawnNextStimulus(), 220);
         }
-      }, cfg.breachMs);
+      }, g.liveBreachMs);
     }, waitMs);
   }
 
-  // --- 7. CONFLIT / FEINTE D'ATTAQUE (STROOP) ---
+  // 7. STROOP
   else if (mode === "stroop") {
     const tId = pickRandomTarget(
       g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : [],
@@ -780,10 +933,8 @@ function spawnNextStimulus() {
 
     const bgGreen = Math.random() < 0.55;
     const color = bgGreen ? "green" : "red";
-    // 65% de conflits contradictoires pour challenger le cerveau
     const conflict = Math.random() < 0.65;
     const word = conflict ? (bgGreen ? "STOP" : "GO") : bgGreen ? "GO" : "STOP";
-
     const isHitTarget = cfg.stroopRule === "word" ? word === "GO" : bgGreen;
 
     g.activeStimuli.set(tId, { stimId, color, isHitTarget });
@@ -796,18 +947,16 @@ function spawnNextStimulus() {
     });
     updateDashboardCell(tId, color);
 
-    if (!isHitTarget) {
-      scheduleTrapClear(tId, stimId, cfg.noGoMs);
-    } else if (cfg.timeoutMs > 0) {
+    if (!isHitTarget) scheduleTrapClear(tId, stimId, g.liveNoGoMs);
+    else if (cfg.timeoutMs > 0)
       scheduleTimeout(tId, stimId, color, cfg.timeoutMs);
-    }
   }
 
-  // --- 8. MIROIR / DISSOCIATION (FLÈCHES) ---
+  // 8. MIROIR (FLÈCHES)
   else if (mode === "mirror") {
     const n = g.targets.length;
     const cueIdx = Math.floor(Math.random() * n);
-    let dir = 1; // +1 = droite, -1 = gauche
+    let dir = 1;
     if (cueIdx === 0) dir = 1;
     else if (cueIdx === n - 1) dir = -1;
     else dir = Math.random() < 0.5 ? -1 : 1;
@@ -817,18 +966,14 @@ function spawnNextStimulus() {
     const arrow = dir === 1 ? "→" : "←";
     const stimId = ++g.stimCounter;
 
-    g.mirrorExpected = expectedTarget;
-
     g.targets.forEach((/** @type {string} */ tId) => {
-      const isExpected = tId === expectedTarget;
       g.activeStimuli.set(tId, {
         stimId,
         color: tId === cueTarget ? "blue" : "mirror",
-        isHitTarget: isExpected,
+        isHitTarget: tId === expectedTarget,
       });
     });
 
-    // Toutes les cases deviennent cliquables, seule la cible indice affiche la flèche bleue
     g.devices.forEach((/** @type {any} */ dev) => {
       sendToDevice(dev.id, { type: "MIRROR_INPUT", zone: "all", stimId });
     });
@@ -861,6 +1006,7 @@ function scheduleTrapClear(tId, stimId, ms) {
       sendToTarget(tId, { type: "OFF" });
       updateDashboardCell(tId, null);
       recordEvent(tId, curr.color, "inhibit", 0);
+      adjustAutoScale(true);
       AudioEngine.inhibitOk();
       addGameTimer(() => spawnNextStimulus(), getInterStimulusDelay());
     }
@@ -883,6 +1029,7 @@ function scheduleTimeout(tId, stimId, color, ms) {
       sendToTarget(tId, { type: "OFF" });
       updateDashboardCell(tId, null);
       recordEvent(tId, color, "miss", 0);
+      adjustAutoScale(false);
       AudioEngine.miss();
       syncClockAndHUD(true);
       addGameTimer(() => spawnNextStimulus(), getInterStimulusDelay());
@@ -891,7 +1038,6 @@ function scheduleTimeout(tId, stimId, color, ms) {
 }
 
 /**
- * Traite un appui reçu sur l'Hôte (venant de l'Hôte ou d'un Invité)
  * @param {string} senderDeviceId
  * @param {any} msg
  */
@@ -899,14 +1045,13 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
   if (msg.type !== "HIT") return;
   const g = AppState.game;
   const cfg = AppState.config;
-  if (!g.running || g.inRest) return;
+  if (!g.running || g.inRest || g.paused) return;
 
   const zone = typeof msg.zone === "number" ? msg.zone : 0;
   const targetId = `${senderDeviceId}:${zone}`;
   const stim = g.activeStimuli.get(targetId);
   if (!stim || stim.stimId !== msg.stimId) return;
 
-  // --- ALARME CHUTE TOUCHÉE ---
   if (stim.isCrash) {
     g.activeStimuli.clear();
     g.score -= 2;
@@ -924,7 +1069,6 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     return;
   }
 
-  // --- SIMON ---
   if (cfg.mode === "simon") {
     if (!g.simonAccepting) return;
     const expectedTarget = g.simonSeq[g.simonStep];
@@ -988,8 +1132,7 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     return;
   }
 
-  // --- MIROIR / DISSOCIATION ---
-  if (cfg.mode === "mirror") {
+  if (cfg.mode === "mirror" || cfg.mode === "breach") {
     g.activeStimuli.clear();
     g.devices.forEach((/** @type {any} */ dev) =>
       sendToDevice(dev.id, { type: "OFF", zone: "all" }),
@@ -1003,51 +1146,8 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
       g.validHits += 1;
       g.setValidHits += 1;
       g.reactionTimes.push(msg.reactionMs);
-      recordEvent(targetId, "blue", "hit", msg.reactionMs);
-      sendToTarget(targetId, {
-        type: "FLASH",
-        color: "green",
-        duration: 180,
-        label: "✓",
-      });
-      if (!cfg.includeHost) AudioEngine.hit();
-    } else {
-      g.score -= 1;
-      g.errors += 1;
-      recordEvent(targetId, "red", "error", msg.reactionMs);
-      sendToTarget(targetId, {
-        type: "FLASH",
-        color: "red",
-        duration: 280,
-        label: "✕",
-        sound: "error",
-      });
-      if (!cfg.includeHost) AudioEngine.error();
-    }
-    syncClockAndHUD(true);
-    addGameTimer(
-      () => spawnNextStimulus(),
-      Math.max(240, getInterStimulusDelay()),
-    );
-    return;
-  }
-
-  // --- OUVERTURE DE BRÈCHE ---
-  if (cfg.mode === "breach") {
-    g.activeStimuli.clear();
-    g.devices.forEach((/** @type {any} */ dev) =>
-      sendToDevice(dev.id, { type: "OFF", zone: "all" }),
-    );
-    g.targets.forEach((/** @type {string} */ t) =>
-      updateDashboardCell(t, null),
-    );
-
-    if (stim.isHitTarget) {
-      g.score += 1;
-      g.validHits += 1;
-      g.setValidHits += 1;
-      g.reactionTimes.push(msg.reactionMs);
-      recordEvent(targetId, "green", "hit", msg.reactionMs);
+      recordEvent(targetId, stim.color, "hit", msg.reactionMs);
+      adjustAutoScale(true);
       sendToTarget(targetId, {
         type: "FLASH",
         color: "green",
@@ -1059,14 +1159,25 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
       g.score -= 1;
       g.errors += 1;
       recordEvent(targetId, "red", "error", msg.reactionMs);
+      adjustAutoScale(false);
+      sendToTarget(targetId, {
+        type: "FLASH",
+        color: "red",
+        duration: 260,
+        label: "✕",
+        sound: "error",
+      });
       if (!cfg.includeHost) AudioEngine.error();
     }
     syncClockAndHUD(true);
-    addGameTimer(() => spawnNextStimulus(), 220);
+    addGameTimer(
+      () => spawnNextStimulus(),
+      cfg.mode === "breach" ? 220 : Math.max(240, getInterStimulusDelay()),
+    );
     return;
   }
 
-  // --- BATAK, GO/NO-GO, BET Z2, STROOP, VISION PÉRIPHÉRIQUE ---
+  // Batak, Go/No-Go, BET, Stroop, Vision Périphérique
   g.activeStimuli.delete(targetId);
   sendToTarget(targetId, { type: "OFF" });
   updateDashboardCell(targetId, null);
@@ -1075,6 +1186,7 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     g.score -= 1;
     g.errors += 1;
     recordEvent(targetId, stim.color, "error", msg.reactionMs);
+    adjustAutoScale(false);
     if (!cfg.includeHost) AudioEngine.error();
     syncClockAndHUD(true);
     addGameTimer(
@@ -1087,6 +1199,7 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     g.setValidHits += 1;
     g.reactionTimes.push(msg.reactionMs);
     recordEvent(targetId, stim.color, "hit", msg.reactionMs);
+    adjustAutoScale(true);
     if (!cfg.includeHost) AudioEngine.hit();
     syncClockAndHUD(true);
 
@@ -1100,16 +1213,21 @@ export function endSession() {
   const g = AppState.game;
   if (!g.running) return;
   g.running = false;
+  g.paused = false;
   g.inRest = false;
   clearGameTimers();
+  setPauseOverlay(false, true);
   ContactlessSensor.disarm();
 
   const analytics = computeAnalytics(g.eventsLog, g.reactionTimes);
   const totalSec = ((performance.now() - g.sessionStartTime) / 1000).toFixed(1);
+  const label = g.routine
+    ? `Routine : ${g.routine.name}`
+    : `${MODE_META[AppState.config.mode].label}`;
 
   const stats = {
-    mode: AppState.config.mode,
-    modeName: `${MODE_META[AppState.config.mode].label} (${g.targets.length} cibles)`,
+    mode: g.routine ? "routine" : AppState.config.mode,
+    modeName: `${label} (${g.targets.length}c)`,
     score: g.score,
     errors: g.errors,
     missed: g.missed,
@@ -1119,13 +1237,21 @@ export function endSession() {
     perDevice: analytics.perDevice,
     duration: totalSec,
     isPB: false,
+    sessionId: "",
   };
 
-  stats.isPB = saveSessionToHistory(stats);
-  AppState.lastCompletedSession = { ...stats, eventsLog: [...g.eventsLog] };
+  const saved = saveSessionToHistory(stats);
+  stats.isPB = saved.isPB;
+  stats.sessionId = saved.sessionId;
+  AppState.lastCompletedSession = {
+    ...stats,
+    context: "",
+    rpe: 0,
+    eventsLog: [...g.eventsLog],
+  };
 
   AudioEngine.finish();
-  speak("Fin de série");
+  speak("Fin de séance");
   broadcastGuests({ type: "END", stats });
 
   if (onSessionFinished) onSessionFinished(stats, true);

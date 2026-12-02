@@ -56,85 +56,152 @@ export function splitTargetId(targetId) {
 }
 
 /**
- * Définition complète des 8 modes + conseils d'utilisation cyclisme
- * @type {Record<string, { label: string, short: string, when: string, tip: string, standingTip: string }>}
+ * Métadonnées et pré-réglages rapides des 8 modes cyclisme
+ * @type {Record<string, { label: string, short: string, when: string, tip: string, standingTip: string, preset: any }>}
  */
 export const MODE_META = {
   batak: {
     label: "1. Batak Classique",
-    short: "1 cible verte aléatoire. Vitesse pure et réactivité.",
-    when: "Debout / Post-séance",
-    tip: "Idéal en échauffement cognitif ou en 3×45s debout juste après le vélo pour travailler la réactivité pure sous fatigue.",
-    standingTip:
-      "Écartez 2 à 4 GSM entre 60 cm et 1,2 m. Gardez le regard centré.",
+    short: "1 cible verte aléatoire. Vitesse pure.",
+    when: "Debout / Post-vélo",
+    tip: "Idéal en échauffement ou en 3×45s debout après le vélo pour la réactivité pure.",
+    standingTip: "Écartez 2 à 4 GSM de 60 cm à 1,2 m. Regard fixe au centre.",
+    preset: {
+      mode: "batak",
+      goalType: "time",
+      goalValue: 45,
+      sets: 3,
+      restSec: 20,
+      delayMode: "random",
+    },
   },
   gonogo: {
-    label: "2. Go / No-Go (Inhibition)",
-    short: "Vert (+1) ou Rouge piège (~28%, -1 si touché).",
-    when: "Post-vélo / Peloton",
-    tip: "Reproduit le filtrage des fausses attaques et des coups de frein. Essayez 0.8s en niveau avancé avec Alarme Chute.",
+    label: "2. Go / No-Go",
+    short: "Vert (+1) ou Rouge piège (-1 si touché).",
+    when: "Peloton / Post-vélo",
+    tip: "Filtre les fausses attaques et freinages brusques. Essayez 0.8s + Alarme Chute.",
     standingTip:
-      "Ne tendez le bras qu’après confirmation visuelle de la couleur verte.",
+      "Déclenchez le bras uniquement après confirmation de la couleur verte.",
+    preset: {
+      mode: "gonogo",
+      goalType: "time",
+      goalValue: 45,
+      sets: 3,
+      restSec: 20,
+      noGoMs: 1100,
+      crashAlert: true,
+      autoScale: true,
+    },
   },
   peripheral: {
     label: "3. Vision Périphérique",
-    short: "2 cibles simultanées (Verte + Bleue). Éteindre les deux.",
+    short: "2 cibles simultanées (Verte + Bleue).",
     when: "Debout (2+ cibles)",
-    tip: "Parfait pour élargir votre champ visuel dans un peloton dense sans tourner la tête à chaque mouvement.",
+    tip: "Élargit votre champ visuel dans un peloton dense sans tourner la tête.",
     standingTip:
-      "Fixez un point central entre vos GSM et déclenchez main gauche + main droite.",
+      "Fixez un point central et touchez gauche + droite simultanément.",
+    preset: {
+      mode: "peripheral",
+      goalType: "time",
+      goalValue: 45,
+      sets: 3,
+      restSec: 20,
+      delayMode: "instant",
+    },
   },
   simon: {
-    label: "4. Séquence Mémoire",
-    short: "3 à 4 cibles s’allument à la suite. Reproduire l’ordre.",
+    label: "4. Mémoire (Simon)",
+    short: "Reproduire une séquence de 3 à 4 cibles.",
     when: "Jour léger / Récup",
-    tip: "Travaille la mémoire de travail et la lecture d’enchaînements (virages techniques, placements avant un final).",
-    standingTip: "Utilisez 4 à 6 cibles pour augmenter le challenge spatial.",
+    tip: "Travaille la mémoire de travail et l’anticipation d’enchaînements techniques.",
+    standingTip:
+      "Utilisez 4 à 6 cibles (ou 1 GSM en 6 cases) pour plus de défi.",
+    preset: {
+      mode: "simon",
+      goalType: "time",
+      goalValue: 60,
+      sets: 2,
+      restSec: 20,
+    },
   },
   bet: {
     label: "5. BET Long Z2 (Home-Trainer)",
-    short: "Stimuli espacés 2–7s (Go/No-Go + Stroop) pour 10 à 45 min.",
+    short: "Signaux espacés 2–7s (Go/No-Go + Stroop) sur 15–45 min.",
     when: "Home-Trainer Zone 2",
-    tip: "Brain Endurance Training : habitue le cerveau à rester lucide sous fatigue prolongée et baisse la perception de l’effort (RPE). 2×/sem max.",
+    tip: "Baisse la perception de l’effort (RPE) et renforce la lucidité en fin de course. 2×/sem max.",
     standingTip:
-      "Posez 1 ou 2 GSM devant le cintre avec Sans Contact activé (ou en 2–4 cases tactiles).",
+      "1 ou 2 GSM devant le cintre avec Sans Contact ou grille 2–4 cases.",
+    preset: {
+      mode: "bet",
+      goalType: "time",
+      goalValue: 1200,
+      sets: 1,
+      delayMode: "course",
+      noGoMs: 1100,
+      crashAlert: true,
+      autoScale: true,
+    },
   },
   breach: {
     label: "6. Ouverture de brèche",
-    short: "Tout est rouge (bloqué), 1 brèche verte s’ouvre brièvement.",
+    short: "Tout est rouge, 1 brèche verte s’ouvre brièvement.",
     when: "Sprint / Placement",
-    tip: "Entraîne la prise de décision ultra-rapide avant qu’une porte ne se referme dans un sprint ou une bordure.",
-    standingTip:
-      "Mains prêtes devant le torse. Si vous hésitez plus de 0.7s–0.95s, la brèche se ferme.",
+    tip: "Entraîne le réflexe décisif avant qu’une porte ne se referme dans un final.",
+    standingTip: "Mains en garde devant le torse. Fenêtre 0.7s–0.95s.",
+    preset: {
+      mode: "breach",
+      goalType: "time",
+      goalValue: 60,
+      sets: 3,
+      restSec: 25,
+      breachMs: 950,
+      autoScale: true,
+    },
   },
   stroop: {
     label: "7. Conflit / Feinte (Stroop)",
-    short: 'Couleur vs mot contradictoire (ex: Vert + "STOP").',
+    short: 'Couleur vs mot contradictoire (Vert + "STOP").',
     when: "Charge mentale",
-    tip: 'Force le cerveau à ignorer un faux signal. La consigne "Suivre le MOT" est la plus exigeante mentalement.',
+    tip: 'Résiste aux faux signaux visuels. La règle "Suivre le MOT" est la plus exigeante.',
     standingTip:
-      "Excellent sur 15–20 min en fin de Z2 ou en 3×60s debout après séance.",
+      "Top en fin de Z2 ou en 3×60s debout les jours sans séance clé le lendemain.",
+    preset: {
+      mode: "stroop",
+      goalType: "time",
+      goalValue: 60,
+      sets: 3,
+      restSec: 25,
+      stroopRule: "word",
+      noGoMs: 1100,
+    },
   },
   mirror: {
-    label: "8. Miroir / Dissociation",
-    short: "Une flèche ← ou → indique la cible voisine à toucher.",
+    label: "8. Miroir (Flèches ← →)",
+    short: "La flèche indique la cible voisine à toucher.",
     when: "Debout / Coordination",
-    tip: "Dissocie l’endroit où apparaît le signal et l’endroit où vous agissez. Nécessite au moins 2 cibles.",
+    tip: "Dissocie le regard central et l’action latérale. Nécessite 2+ cibles.",
     standingTip:
-      "Alignez vos GSM de gauche à droite dans l’ordre de la liste Hôte (#1, #2, #3...).",
+      "Alignez vos GSM de gauche à droite dans le même ordre que l’onglet GSM (↑ ↓).",
+    preset: {
+      mode: "mirror",
+      goalType: "time",
+      goalValue: 45,
+      sets: 3,
+      restSec: 20,
+      delayMode: "random",
+    },
   },
 };
 
 /** @type {any} */
 export const AppState = {
-  role: null, // 'host' | 'guest'
+  role: null,
   peer: null,
   sessionCode: null,
   hostConn: null,
   guestNum: 2,
   guestName: "Tél. #2",
 
-  // Appareil Hôte (toujours stocké avec son nom et son nombre de cases)
   hostDevice: {
     id: "host",
     num: 1,
@@ -142,20 +209,23 @@ export const AppState = {
     zones: 1,
   },
 
-  // Map<peerId, { id, num, name, zones, conn }>
+  /** Ordre explicite gauche → droite des appareils (pour Miroir ← →) */
+  deviceOrder: ["host"],
+
   guests: new Map(),
 
   config: {
     mode: "batak",
-    goalType: "time", // 'time' | 'hits'
-    goalValue: 45, // secondes ou cibles
+    goalType: "time",
+    goalValue: 45,
     sets: 1,
     restSec: 20,
-    delayMode: "instant", // 'instant' | 'random' | 'course'
+    delayMode: "instant",
     noGoMs: 1100,
     breachMs: 950,
-    stroopRule: "color", // 'color' | 'word'
-    timeoutMs: 0, // 0 = désactivé
+    stroopRule: "color",
+    timeoutMs: 0,
+    autoScale: false,
     crashAlert: false,
     includeHost: true,
     contactless: false,
@@ -165,35 +235,41 @@ export const AppState = {
   /** @type {Array<{ el: HTMLElement, interactive: boolean, stimId: number, litAt: number, color: string | null, flashTimer: any }>} */
   localZones: [],
 
-  // État d'une session en cours (Hôte)
   game: {
     running: false,
+    paused: false,
+    pausedAt: 0,
     inRest: false,
     currentSet: 1,
-    devices: [], // [{ id, name, zones }]
-    targets: [], // ['host:0', 'peerA:0', 'peerA:1', ...]
+    routine: null, // { name, blocks, blockIdx } | null
+    devices: [],
+    targets: [],
     stimCounter: 0,
-    activeStimuli: new Map(), // targetId -> { stimId, color, isHitTarget }
+    activeStimuli: new Map(),
     lastTargetId: null,
     lastCrashAt: 0,
 
-    // Statistiques cumulées de la session
+    // Auto-Scale en direct
+    liveNoGoMs: 1100,
+    liveBreachMs: 950,
+    streakGood: 0,
+    streakBad: 0,
+
+    // Statistiques
     score: 0,
     validHits: 0,
     setValidHits: 0,
     errors: 0,
     missed: 0,
     reactionTimes: [],
-    eventsLog: [], // Pour dérive, stats par appareil et export CSV
+    eventsLog: [],
     sessionStartTime: 0,
     setStartTime: 0,
 
-    // Simon & Miroir
     simonSeq: [],
     simonStep: 0,
     simonAccepting: false,
     simonSuccessCount: 0,
-    mirrorExpected: null,
 
     timers: [],
     clockInterval: null,
@@ -202,4 +278,53 @@ export const AppState = {
   },
 
   lastCompletedSession: null,
+  lastRoutineLaunched: null,
 };
+
+/** @param {string} id */
+export function ensureDeviceInOrder(id) {
+  if (!AppState.deviceOrder.includes(id)) AppState.deviceOrder.push(id);
+}
+
+/** @param {string} id */
+export function removeDeviceFromOrder(id) {
+  AppState.deviceOrder = AppState.deviceOrder.filter(
+    (/** @type {string} */ x) => x !== id,
+  );
+}
+
+/**
+ * Déplace un appareil vers le haut (-1) ou le bas (+1)
+ * @param {string} id
+ * @param {number} dir
+ */
+export function moveDeviceOrder(id, dir) {
+  const idx = AppState.deviceOrder.indexOf(id);
+  const next = idx + dir;
+  if (idx < 0 || next < 0 || next >= AppState.deviceOrder.length) return;
+  const arr = AppState.deviceOrder;
+  const tmp = arr[idx];
+  arr[idx] = arr[next];
+  arr[next] = tmp;
+}
+
+/**
+ * Retourne tous les appareils (Hôte + Invités) dans l'ordre configuré
+ */
+export function getOrderedDevices() {
+  /** @type {any[]} */
+  const list = [];
+  AppState.deviceOrder.forEach((/** @type {string} */ id) => {
+    if (id === "host") {
+      list.push({
+        ...AppState.hostDevice,
+        isHost: true,
+        active: AppState.config.includeHost,
+      });
+    } else if (AppState.guests.has(id)) {
+      const g = AppState.guests.get(id);
+      list.push({ ...g, isHost: false, active: true });
+    }
+  });
+  return list;
+}

@@ -10,7 +10,7 @@ export function setHitHandler(cb) {
 }
 
 /**
- * Construit dynamiquement la grille de 1, 2, 4 ou 6 cases sur l'écran cible
+ * Construit la grille de 1, 2, 4 ou 6 cases sur l'écran cible
  * @param {number} zonesCount
  */
 export function buildLocalTargetGrid(zonesCount) {
@@ -49,7 +49,20 @@ export function buildLocalTargetGrid(zonesCount) {
 }
 
 /**
- * Met à jour le décompte du temps affiché sur CHAQUE appareil (Hôte + Invités)
+ * Affiche/masque l'écran de pause sur Hôte ou Invité
+ * @param {boolean} show
+ * @param {boolean} isHost
+ */
+export function setPauseOverlay(show, isHost) {
+  $("pause-overlay").classList.toggle("hidden", !show);
+  $("pause-host-btns").classList.toggle("hidden", !isHost);
+  $("pause-subtitle").textContent = isHost
+    ? "Chrono et cibles figés. Reprenez quand vous êtes prêt."
+    : "En pause — l'Hôte relancera la série.";
+}
+
+/**
+ * Met à jour le décompte du temps synchronisé sur CHAQUE appareil
  * @param {string} timeStr
  * @param {string} [setInfo]
  * @param {number} [score]
@@ -67,11 +80,11 @@ export function updateTargetClockHUD(timeStr, setInfo = "", score, errors) {
   }
 
   if (typeof score === "number") {
-    $("target-score").textContent = `${score} pt`;
+    $("target-score").textContent = `${score}`;
     $("target-score").classList.remove("hidden");
   }
   if (typeof errors === "number") {
-    $("target-errors").textContent = `${errors} err`;
+    $("target-errors").textContent = `${errors}✕`;
     $("target-errors").classList.remove("hidden");
   }
 }
@@ -222,7 +235,6 @@ export function triggerLocalZoneHit(zoneIdx) {
 }
 
 /**
- * Affiche le compte à rebours ou l'écran de repos
  * @param {string} val
  * @param {string} [sub]
  * @param {string} [hint]

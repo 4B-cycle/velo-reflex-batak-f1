@@ -1,4 +1,14 @@
-import { $, $$, AppState, MODE_META, showToast, showView } from "./state.js";
+import {
+  $,
+  $$,
+  AppState,
+  MODE_META,
+  formatClock,
+  getOrderedDevices,
+  moveDeviceOrder,
+  showToast,
+  showView,
+} from "./state.js";
 import { AudioEngine, ContactlessSensor, WakeLockManager } from "./hardware.js";
 import {
   broadcastGuests,
@@ -16,60 +26,81 @@ import {
   endSession,
   handleHostIncomingMessage,
   setResultsHandler,
+  startRoutine,
   startSession,
+  togglePauseSession,
 } from "./engine.js";
-import { exportSessionCSV, loadHistory } from "./storage.js";
+import { exportSessionCSV, loadHistory, updateSessionMeta } from "./storage.js";
+import {
+  initGuideBindings,
+  openGuideModal,
+  setGuidePresetHandler,
+} from "./guide.js";
+import {
+  initRoutineBuilder,
+  renderRoutinesTab,
+  renderWeeklyWidget,
+  setRoutineLaunchHandler,
+} from "./routines.js";
 
 /* =========================================================================
-   1. RENDU DYNAMIQUE DES APPAREILS (NOM, CASES INDIVIDUELLES, FLASH, SUPPR)
+   1. NAVIGATION PAR ONGLETS DU SALON HÔTE (MOBILE-FIRST)
+   ========================================================================= */
+/** @param {string} tabName */
+function switchLobbyTab(tabName) {
+  $$("#lobby-tabs .lobby-tab").forEach((t) =>
+    t.classList.toggle("active", t.dataset.tab === tabName),
+  );
+  $$(".lobby-body .tab-panel").forEach((p) =>
+    p.classList.toggle("active", p.id === `tab-panel-${tabName}`),
+  );
+  if (tabName === "routines") renderRoutinesTab();
+}
+
+function updateFooterSummary() {
+  const cfg = AppState.config;
+  const devices = getOrderedDevices().filter((d) => d.active);
+  const totalTargets = devices.reduce((acc, d) => acc + d.zones, 0);
+  const goalStr =
+    cfg.goalType === "time"
+      ? formatClock(cfg.goalValue)
+      : `${cfg.goalValue} cibles`;
+  const setsStr = cfg.sets > 1 ? `${cfg.sets}×` : "";
+  const modeShort = MODE_META[cfg.mode].label.replace(/^\d+\.\s*/, "");
+
+  $("footer-summary").textContent =
+    `${modeShort} · ${setsStr}${goalStr} · ${totalTargets} cible${totalTargets > 1 ? "s" : ""}`;
+  $("tab-gsm-count").textContent = String(devices.length);
+  $("total-targets-badge").textContent =
+    `${totalTargets} cible${totalTargets > 1 ? "s" : ""} (${devices.length} GSM)`;
+}
+
+/* =========================================================================
+   2. LISTE DES APPAREILS (NOM, ORDRE ↑/↓, FLASH, SUPPR, CASES 1/2/4/6)
    ========================================================================= */
 function renderHostDevicesList() {
   const container = $("host-devices-list");
   container.innerHTML = "";
 
-  const allDevices = [
-    {
-      ...AppState.hostDevice,
-      isHost: true,
-      active: AppState.config.includeHost,
-    },
-    ...Array.from(AppState.guests.values()).map((/** @type {any} */ g) => ({
-      ...g,
-      isHost: false,
-      active: true,
-    })),
-  ];
+  const allDevices = getOrderedDevices();
 
-  let totalTargets = 0;
-  let activePhones = 0;
-  allDevices.forEach((d) => {
-    if (d.active) {
-      totalTargets += d.zones;
-      activePhones += 1;
-    }
-  });
-  $("total-targets-badge").textContent =
-    `${totalTargets} cible${totalTargets > 1 ? "s" : ""} (${activePhones} GSM)`;
-
-  allDevices.forEach((dev) => {
+  allDevices.forEach((dev, idx) => {
     const row = document.createElement("div");
     row.className = "device-row" + (dev.active ? "" : " inactive-host");
 
-    // Ligne du haut : pastille + nom modifiable + Flash + Supprimer
     const top = document.createElement("div");
     top.className = "device-row-top";
 
-    const dot = document.createElement("span");
-    dot.className = "device-dot";
-    if (!dev.active) dot.style.background = "var(--text-muted)";
-    top.appendChild(dot);
+    const orderBadge = document.createElement("span");
+    orderBadge.className = "device-order-badge";
+    orderBadge.textContent = `#${idx + 1}`;
+    top.appendChild(orderBadge);
 
     const nameInput = document.createElement("input");
     nameInput.type = "text";
     nameInput.className = "device-name-input";
     nameInput.value = dev.name;
     nameInput.maxLength = 18;
-    nameInput.placeholder = "Nom du GSM";
     nameInput.addEventListener("change", () => {
       const val =
         nameInput.value.trim() || (dev.isHost ? "Hôte #1" : `Tél. #${dev.num}`);
@@ -86,25 +117,47 @@ function renderHostDevicesList() {
     });
     top.appendChild(nameInput);
 
+    // Boutons d'ordre ↑ / ↓ (utile pour Miroir ← →)
+    if (allDevices.length > 1) {
+      const upBtn = document.createElement("button");
+      upBtn.className = "btn-icon";
+      upBtn.textContent = "↑";
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener("click", () => {
+        moveDeviceOrder(dev.id, -1);
+        renderHostDevicesList();
+      });
+      top.appendChild(upBtn);
+
+      const downBtn = document.createElement("button");
+      downBtn.className = "btn-icon";
+      downBtn.textContent = "↓";
+      downBtn.disabled = idx === allDevices.length - 1;
+      downBtn.addEventListener("click", () => {
+        moveDeviceOrder(dev.id, 1);
+        renderHostDevicesList();
+      });
+      top.appendChild(downBtn);
+    }
+
     const flashBtn = document.createElement("button");
     flashBtn.className = "btn-icon";
-    flashBtn.title = "Faire flasher cet appareil";
     flashBtn.textContent = "⚡";
+    flashBtn.title = "Identifier";
     flashBtn.addEventListener("click", () => flashSingleDevice(dev.id));
     top.appendChild(flashBtn);
 
     if (!dev.isHost) {
       const kickBtn = document.createElement("button");
       kickBtn.className = "btn-icon danger";
-      kickBtn.title = "Supprimer cet appareil";
       kickBtn.textContent = "✕";
+      kickBtn.title = "Supprimer";
       kickBtn.addEventListener("click", () => kickGuest(dev.id));
       top.appendChild(kickBtn);
     }
 
     row.appendChild(top);
 
-    // Ligne du bas : choix du nombre de cases (1, 2, 4 ou 6) pour CET appareil
     if (dev.active) {
       const zRow = document.createElement("div");
       zRow.className = "device-zones-row";
@@ -118,7 +171,7 @@ function renderHostDevicesList() {
         const btn = document.createElement("button");
         btn.className =
           "zone-mini-btn" + (dev.zones === zCount ? " selected" : "");
-        btn.textContent = zCount === 1 ? "1 (Plein)" : `${zCount}`;
+        btn.textContent = zCount === 1 ? "1 Plein" : `${zCount}`;
         btn.addEventListener("click", () => {
           if (dev.isHost) {
             AppState.hostDevice.zones = zCount;
@@ -139,10 +192,12 @@ function renderHostDevicesList() {
 
     container.appendChild(row);
   });
+
+  updateFooterSummary();
 }
 
 /* =========================================================================
-   2. SÉLECTEUR DES 8 MODES & VISIBILITÉ DES OPTIONS
+   3. MODES, OPTIONS & APPLICATION DE PRÉ-RÉGLAGES DEPUIS LE GUIDE
    ========================================================================= */
 function buildModeSelector() {
   const grid = $("mode-selector");
@@ -158,82 +213,135 @@ function buildModeSelector() {
     grid.appendChild(btn);
   });
 
-  updateModePanels();
+  syncAllConfigControls();
 }
 
 /** @param {string} mode */
 function selectMode(mode) {
   AppState.config.mode = mode;
-  $$("#mode-selector .mode-option").forEach((b) =>
-    b.classList.toggle("selected", b.dataset.mode === mode),
-  );
-
-  // Pré-réglage intelligent quand on sélectionne BET Long Z2
   if (mode === "bet") {
-    setDurationSelection("time", 900); // 15 min par défaut
-    setDelaySelection("course"); // 2-7s imprévisible
+    AppState.config.goalType = "time";
+    AppState.config.goalValue = 900;
+    AppState.config.delayMode = "course";
   } else if (AppState.config.delayMode === "course") {
-    setDelaySelection("instant");
-    if (AppState.config.goalValue >= 300) setDurationSelection("time", 45);
+    AppState.config.delayMode = "instant";
+    if (AppState.config.goalValue >= 300) AppState.config.goalValue = 45;
   }
-
-  updateModePanels();
-}
-
-function updateModePanels() {
-  const mode = AppState.config.mode;
-  const meta = MODE_META[mode];
-
-  $("mode-when-badge").textContent = meta.when;
-  $("mode-tip-box").innerHTML =
-    `<strong>Conseil :</strong> ${meta.tip}<br/><span style="opacity:0.85;"><strong>Placement :</strong> ${meta.standingTip}</span>`;
-
-  $("nogo-speed-wrap").classList.toggle(
-    "hidden",
-    !["gonogo", "bet", "stroop"].includes(mode),
-  );
-  $("breach-wrap").classList.toggle("hidden", mode !== "breach");
-  $("stroop-wrap").classList.toggle("hidden", mode !== "stroop");
-  $("timeout-wrap").classList.toggle(
-    "hidden",
-    !["batak", "gonogo", "bet", "stroop"].includes(mode),
-  );
-  $("delay-wrap").classList.toggle(
-    "hidden",
-    ["simon", "breach"].includes(mode),
-  );
-  $("row-crash-alert").classList.toggle(
-    "hidden",
-    !["batak", "gonogo", "bet", "stroop"].includes(mode),
-  );
+  syncAllConfigControls();
 }
 
 /**
- * @param {string} type
- * @param {number} val
+ * Applique un preset (depuis le Guide) et ouvre le salon Hôte
+ * @param {any} preset
  */
-function setDurationSelection(type, val) {
-  AppState.config.goalType = type;
-  AppState.config.goalValue = val;
-  $$("#duration-pills .pill-btn, #long-duration-pills .pill-btn").forEach(
-    (b) => {
-      const match =
-        b.dataset.type === type && parseInt(b.dataset.val || "0", 10) === val;
-      b.classList.toggle("selected", match);
-    },
-  );
+function applyPresetConfig(preset) {
+  Object.assign(AppState.config, preset);
+  if (AppState.role !== "host") {
+    AudioEngine.init();
+    WakeLockManager.acquire();
+    initHostPeer();
+  }
+  syncAllConfigControls();
+  renderHostDevicesList();
+  switchLobbyTab("mode");
+  showView("view-host-lobby");
 }
 
-/** @param {string} delay */
-function setDelaySelection(delay) {
-  AppState.config.delayMode = delay;
-  $$("#delay-pills .pill-btn").forEach((b) =>
-    b.classList.toggle("selected", b.dataset.delay === delay),
+function syncAllConfigControls() {
+  const cfg = AppState.config;
+  const meta = MODE_META[cfg.mode];
+
+  $$("#mode-selector .mode-option").forEach((b) =>
+    b.classList.toggle("selected", b.dataset.mode === cfg.mode),
   );
+  $("mode-when-badge").textContent = meta.when;
+  $("mode-tip-box").innerHTML =
+    `<strong>Conseil :</strong> ${meta.tip}<br/><span style="opacity:0.85;">${meta.standingTip}</span>`;
+
+  $$("#duration-pills .pill-btn, #long-duration-pills .pill-btn").forEach(
+    (b) => {
+      b.classList.toggle(
+        "selected",
+        b.dataset.type === cfg.goalType &&
+          parseInt(b.dataset.val || "0", 10) === cfg.goalValue,
+      );
+    },
+  );
+  $$("#sets-pills .pill-btn").forEach((b) =>
+    b.classList.toggle(
+      "selected",
+      parseInt(b.dataset.sets || "1", 10) === cfg.sets,
+    ),
+  );
+  $("rest-wrap").classList.toggle("hidden", cfg.sets <= 1);
+  $$("#rest-pills .pill-btn").forEach((b) =>
+    b.classList.toggle(
+      "selected",
+      parseInt(b.dataset.rest || "20", 10) === cfg.restSec,
+    ),
+  );
+  $$("#delay-pills .pill-btn").forEach((b) =>
+    b.classList.toggle("selected", b.dataset.delay === cfg.delayMode),
+  );
+  $$("#nogo-pills .pill-btn").forEach((b) =>
+    b.classList.toggle(
+      "selected",
+      parseInt(b.dataset.ms || "1100", 10) === cfg.noGoMs,
+    ),
+  );
+  $$("#breach-pills .pill-btn").forEach((b) =>
+    b.classList.toggle(
+      "selected",
+      parseInt(b.dataset.ms || "950", 10) === cfg.breachMs,
+    ),
+  );
+  $$("#stroop-pills .pill-btn").forEach((b) =>
+    b.classList.toggle("selected", b.dataset.rule === cfg.stroopRule),
+  );
+  $$("#timeout-pills .pill-btn").forEach((b) =>
+    b.classList.toggle(
+      "selected",
+      parseInt(b.dataset.ms || "0", 10) === cfg.timeoutMs,
+    ),
+  );
+
+  /** @type {HTMLInputElement} */ ($("chk-autoscale")).checked =
+    !!cfg.autoScale;
+  /** @type {HTMLInputElement} */ ($("chk-crash")).checked = !!cfg.crashAlert;
+  /** @type {HTMLInputElement} */ ($("chk-include-host")).checked =
+    !!cfg.includeHost;
+  /** @type {HTMLInputElement} */ ($("chk-contactless")).checked =
+    !!cfg.contactless;
+  /** @type {HTMLInputElement} */ ($("chk-sensory")).checked = !!cfg.sensory;
+
+  $("nogo-speed-wrap").classList.toggle(
+    "hidden",
+    !["gonogo", "bet", "stroop"].includes(cfg.mode),
+  );
+  $("breach-wrap").classList.toggle("hidden", cfg.mode !== "breach");
+  $("stroop-wrap").classList.toggle("hidden", cfg.mode !== "stroop");
+  $("timeout-wrap").classList.toggle(
+    "hidden",
+    !["batak", "gonogo", "bet", "stroop"].includes(cfg.mode),
+  );
+  $("delay-wrap").classList.toggle(
+    "hidden",
+    ["simon", "breach"].includes(cfg.mode),
+  );
+  $("row-crash-alert").classList.toggle(
+    "hidden",
+    !["batak", "gonogo", "bet", "stroop"].includes(cfg.mode),
+  );
+  $("row-autoscale").classList.toggle(
+    "hidden",
+    !["gonogo", "bet", "stroop", "breach"].includes(cfg.mode),
+  );
+
+  updateFooterSummary();
 }
 
 /* =========================================================================
-   3. RENDU DES RÉSULTATS, DU GUIDE INTÉGRÉ ET DE L'HISTORIQUE
+   4. RÉSULTATS (CONTEXTE, RPE) & HISTORIQUE
    ========================================================================= */
 /**
  * @param {any} stats
@@ -248,7 +356,12 @@ function renderResultsView(stats, isHost) {
   $("res-best-rt").textContent = stats.bestRt > 0 ? `${stats.bestRt} ms` : "--";
   $("res-pb-banner").classList.toggle("hidden", !stats.isPB);
 
-  // Dérive cognitive
+  // Reset visuel des boutons Contexte & RPE
+  $$("#res-context-pills .pill-btn, #res-rpe-pills .pill-btn").forEach((b) =>
+    b.classList.remove("selected"),
+  );
+  $("res-meta-card").classList.toggle("hidden", !isHost);
+
   if (stats.drift) {
     const sign = stats.drift.pct > 0 ? "+" : "";
     const color =
@@ -262,55 +375,27 @@ function renderResultsView(stats, isHost) {
       `(<span style="color:${color};">${sign}${stats.drift.pct}%</span>)`;
   } else {
     $("res-drift-text").textContent =
-      "Pas assez de touches valides (minimum 6) pour calculer la dérive.";
+      "Minimum 6 touches valides requis pour mesurer la dérive.";
   }
 
-  // Temps par appareil
   const devList = $("res-devices-list");
   devList.innerHTML = "";
   if (stats.perDevice && stats.perDevice.length > 0) {
     stats.perDevice.forEach((/** @type {any} */ d) => {
       const item = document.createElement("div");
       item.className = "device-stat-item";
-      item.innerHTML = `<span><strong>${d.name}</strong> <small class="muted-small">(${d.hits} touches)</small></span><strong class="color-blue">${d.avgMs} ms</strong>`;
+      item.innerHTML = `<span><strong>${d.name}</strong> <small class="muted-small">(${d.hits})</small></span><strong class="color-blue">${d.avgMs} ms</strong>`;
       devList.appendChild(item);
     });
   } else {
     devList.innerHTML =
-      '<div class="muted-small">Aucune donnée enregistrée.</div>';
+      '<div class="muted-small">Aucune touche enregistrée.</div>';
   }
 
   $("res-host-actions").classList.toggle("hidden", !isHost);
   $("res-guest-msg").classList.toggle("hidden", isHost);
+  renderWeeklyWidget($("home-weekly-widget"));
   showView("view-results");
-}
-
-function openGuideModal() {
-  const body = $("guide-content");
-  body.innerHTML = `
-    <div class="guide-item">
-      <h3>🚲 Sur Home-Trainer (Zone 2)</h3>
-      <p>Utilisez <strong>BET Long Z2</strong> (20 à 45 min, 2×/semaine max). Posez 1 ou 2 téléphones devant le cintre avec la caméra sans contact ou en grille 2–4 cases. Évitez de l'utiliser la veille d'une séance clé intense.</p>
-    </div>
-    <div class="guide-item">
-      <h3>🧍 Debout (Post-séance — 10 à 12 min)</h3>
-      <p>Écartez 2 à 4 GSM (60 cm à 1,2 m) sur un mur, des chaises ou un rack. Fixez un point neutre au centre, genoux souples, mains en garde au torse. Enchaînez <em>Batak → Go/No-Go → Vision Périphérique / Brèche</em>.</p>
-    </div>
-  `;
-
-  Object.values(MODE_META).forEach((m) => {
-    const item = document.createElement("div");
-    item.className = "guide-item";
-    item.innerHTML = `
-      <h3>${m.label}</h3>
-      <div class="guide-meta">Quand : ${m.when}</div>
-      <p>${m.tip}</p>
-      <p style="margin-top:4px; color:var(--text-muted); font-size:0.8rem;">${m.standingTip}</p>
-    `;
-    body.appendChild(item);
-  });
-
-  $("modal-guide").classList.remove("hidden");
 }
 
 function openHistoryModal() {
@@ -320,7 +405,7 @@ function openHistoryModal() {
 
   if (list.length === 0) {
     body.innerHTML =
-      '<p class="muted-text text-center">Aucune série enregistrée pour le moment.</p>';
+      '<p class="muted-text text-center">Aucune série enregistrée.</p>';
   } else {
     list.forEach((/** @type {any} */ h) => {
       const dt = new Date(h.dateIso);
@@ -330,6 +415,9 @@ function openHistoryModal() {
         hour: "2-digit",
         minute: "2-digit",
       });
+      const metaTag = [h.context, h.rpe ? `RPE ${h.rpe}/5` : ""]
+        .filter(Boolean)
+        .join(" · ");
       const driftStr = h.drift
         ? ` · Dérive ${h.drift.pct > 0 ? "+" : ""}${h.drift.pct}%`
         : "";
@@ -342,6 +430,7 @@ function openHistoryModal() {
           <span class="color-green">${h.score} pts</span>
         </div>
         <div class="history-sub">${dateStr} · Moy ${h.avgRt || "--"} ms · Best ${h.bestRt || "--"} ms · ${h.errors} err${driftStr}</div>
+        ${metaTag ? `<div class="history-sub" style="color:var(--blue); margin-top:2px;">${metaTag}</div>` : ""}
       `;
       body.appendChild(item);
     });
@@ -351,7 +440,7 @@ function openHistoryModal() {
 }
 
 /* =========================================================================
-   4. CONNEXION DES MODULES & ÉVÉNEMENTS UI
+   5. CONNEXION DES MODULES & ÉVÉNEMENTS UI
    ========================================================================= */
 configureNetworkHooks({
   onPeersChanged: renderHostDevicesList,
@@ -372,6 +461,15 @@ setHitHandler((payload) => {
 });
 
 setResultsHandler((stats, isHost) => renderResultsView(stats, isHost));
+setGuidePresetHandler((preset) => applyPresetConfig(preset));
+setRoutineLaunchHandler((routine) => startRoutine(routine));
+
+// Onglets Salon Hôte
+$$("#lobby-tabs .lobby-tab").forEach((btn) => {
+  btn.addEventListener("click", () =>
+    switchLobbyTab(btn.dataset.tab || "mode"),
+  );
+});
 
 // Modales
 $("btn-open-guide-home").addEventListener("click", openGuideModal);
@@ -386,7 +484,6 @@ $("btn-close-history").addEventListener("click", () =>
   $("modal-history").classList.add("hidden"),
 );
 
-// Plein écran
 $("btn-fullscreen").addEventListener("click", () => {
   if (!document.fullscreenElement)
     document.documentElement.requestFullscreen?.().catch(() => {});
@@ -400,6 +497,7 @@ $("btn-role-host").addEventListener("click", () => {
   AppState.hostDevice.zones = 1;
   initHostPeer();
   renderHostDevicesList();
+  switchLobbyTab("mode");
   showView("view-host-lobby");
 });
 
@@ -418,22 +516,26 @@ $("btn-role-solo-quick").addEventListener("click", () => {
   AppState.role = "host";
   AppState.config.includeHost = true;
   AppState.hostDevice.zones = 6;
-  /** @type {HTMLInputElement} */ ($("chk-include-host")).checked = true;
   $("host-code-display").textContent = "SOLO";
+  $("host-code-header").textContent = "SOLO";
   $("host-peer-status").textContent = "Hors-ligne prêt";
   $("host-peer-status").style.color = "var(--green)";
+  syncAllConfigControls();
   renderHostDevicesList();
+  switchLobbyTab("mode");
   showView("view-host-lobby");
 });
 
 // Invité
-$("btn-join-back").addEventListener("click", () => showView("view-home"));
+$("btn-join-back").addEventListener("click", () => {
+  renderWeeklyWidget($("home-weekly-widget"));
+  showView("view-home");
+});
 $("btn-connect-guest").addEventListener("click", () => {
   AudioEngine.init();
   const code = $("input-code").value.trim();
   if (!/^\d{4}$/.test(code)) {
-    $("join-status").textContent =
-      "Veuillez entrer un code valide à 4 chiffres.";
+    $("join-status").textContent = "Entrez un code valide à 4 chiffres.";
     return;
   }
   connectAsGuest(code);
@@ -447,19 +549,22 @@ $("btn-guest-disconnect").addEventListener("click", () => {
   showView("view-home");
 });
 
-// Hôte header
+// Hôte header & actions
 $("btn-host-home").addEventListener("click", () => {
   ContactlessSensor.disable();
   WakeLockManager.release();
   cleanupPeer();
+  renderWeeklyWidget($("home-weekly-widget"));
   showView("view-home");
 });
 
-$("btn-copy-code").addEventListener("click", () => {
+const copyCodeAction = () => {
   if (!AppState.sessionCode) return;
   navigator.clipboard?.writeText(AppState.sessionCode);
   showToast(`Code ${AppState.sessionCode} copié !`);
-});
+};
+$("btn-copy-code").addEventListener("click", copyCodeAction);
+$("btn-copy-code-top").addEventListener("click", copyCodeAction);
 
 $("btn-test-flash").addEventListener("click", () => {
   AudioEngine.init();
@@ -470,81 +575,73 @@ $("btn-test-flash").addEventListener("click", () => {
   AppState.guests.forEach((/** @type {any} */ g) => flashSingleDevice(g.id));
 });
 
-// Pills de configuration
+// Pills options
 $$("#duration-pills .pill-btn, #long-duration-pills .pill-btn").forEach(
   (btn) => {
     btn.addEventListener("click", () => {
-      setDurationSelection(
-        btn.dataset.type || "time",
-        parseInt(btn.dataset.val || "45", 10),
-      );
+      AppState.config.goalType = btn.dataset.type || "time";
+      AppState.config.goalValue = parseInt(btn.dataset.val || "45", 10);
+      syncAllConfigControls();
     });
   },
 );
 
 $$("#sets-pills .pill-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
-    const sets = parseInt(btn.dataset.sets || "1", 10);
-    AppState.config.sets = sets;
-    $$("#sets-pills .pill-btn").forEach((b) =>
-      b.classList.toggle("selected", b === btn),
-    );
-    $("rest-wrap").classList.toggle("hidden", sets <= 1);
+    AppState.config.sets = parseInt(btn.dataset.sets || "1", 10);
+    syncAllConfigControls();
   });
 });
 
 $$("#rest-pills .pill-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     AppState.config.restSec = parseInt(btn.dataset.rest || "20", 10);
-    $$("#rest-pills .pill-btn").forEach((b) =>
-      b.classList.toggle("selected", b === btn),
-    );
+    syncAllConfigControls();
   });
 });
 
 $$("#delay-pills .pill-btn").forEach((btn) => {
-  btn.addEventListener("click", () =>
-    setDelaySelection(btn.dataset.delay || "instant"),
-  );
+  btn.addEventListener("click", () => {
+    AppState.config.delayMode = btn.dataset.delay || "instant";
+    syncAllConfigControls();
+  });
 });
 
 $$("#nogo-pills .pill-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     AppState.config.noGoMs = parseInt(btn.dataset.ms || "1100", 10);
-    $$("#nogo-pills .pill-btn").forEach((b) =>
-      b.classList.toggle("selected", b === btn),
-    );
+    syncAllConfigControls();
   });
 });
 
 $$("#breach-pills .pill-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     AppState.config.breachMs = parseInt(btn.dataset.ms || "950", 10);
-    $$("#breach-pills .pill-btn").forEach((b) =>
-      b.classList.toggle("selected", b === btn),
-    );
+    syncAllConfigControls();
   });
 });
 
 $$("#stroop-pills .pill-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     AppState.config.stroopRule = btn.dataset.rule || "color";
-    $$("#stroop-pills .pill-btn").forEach((b) =>
-      b.classList.toggle("selected", b === btn),
-    );
+    syncAllConfigControls();
   });
 });
 
 $$("#timeout-pills .pill-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     AppState.config.timeoutMs = parseInt(btn.dataset.ms || "0", 10);
-    $$("#timeout-pills .pill-btn").forEach((b) =>
-      b.classList.toggle("selected", b === btn),
-    );
+    syncAllConfigControls();
   });
 });
 
-// Interrupteurs
+// Switches
+$("chk-autoscale").addEventListener("change", (/** @type {Event} */ e) => {
+  AppState.config.autoScale = /** @type {HTMLInputElement} */ (
+    e.target
+  ).checked;
+});
+
 $("chk-crash").addEventListener("change", (/** @type {Event} */ e) => {
   AppState.config.crashAlert = /** @type {HTMLInputElement} */ (
     e.target
@@ -564,7 +661,7 @@ $("chk-contactless").addEventListener("change", (/** @type {Event} */ e) => {
   ).checked;
   syncAllGuestsConfig();
   if (AppState.config.contactless)
-    showToast("Caméra sans contact activée sur les GSM en 1 case");
+    showToast("Caméra sans contact activée (mode 1 case)");
 });
 
 $("chk-sensory").addEventListener("change", (/** @type {Event} */ e) => {
@@ -572,8 +669,51 @@ $("chk-sensory").addEventListener("change", (/** @type {Event} */ e) => {
   syncAllGuestsConfig();
 });
 
-// Contrôles de série
-$("btn-start-session").addEventListener("click", () => startSession());
+// Contexte & RPE sur l'écran des résultats
+$$("#res-context-pills .pill-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const ctx = btn.dataset.ctx || "";
+    $$("#res-context-pills .pill-btn").forEach((b) =>
+      b.classList.toggle("selected", b === btn),
+    );
+    if (AppState.lastCompletedSession) {
+      AppState.lastCompletedSession.context = ctx;
+      updateSessionMeta(AppState.lastCompletedSession.sessionId, {
+        context: ctx,
+      });
+      showToast(`Contexte « ${ctx} » enregistré`, 1400);
+    }
+  });
+});
+
+$$("#res-rpe-pills .pill-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const rpe = parseInt(btn.dataset.rpe || "0", 10);
+    $$("#res-rpe-pills .pill-btn").forEach((b) =>
+      b.classList.toggle("selected", b === btn),
+    );
+    if (AppState.lastCompletedSession) {
+      AppState.lastCompletedSession.rpe = rpe;
+      updateSessionMeta(AppState.lastCompletedSession.sessionId, { rpe });
+      showToast(`Fatigue RPE ${rpe}/5 enregistrée`, 1400);
+    }
+  });
+});
+
+// Contrôles de jeu (Lancer, Pause, Stop, Rejouer)
+$("btn-start-session").addEventListener("click", () => startSession(false));
+
+$("btn-target-pause").addEventListener(
+  "pointerdown",
+  (/** @type {PointerEvent} */ e) => {
+    e.stopPropagation();
+    togglePauseSession();
+  },
+);
+$("btn-dash-pause").addEventListener("click", () => togglePauseSession());
+$("btn-resume-session").addEventListener("click", () => togglePauseSession());
+$("btn-stop-from-pause").addEventListener("click", () => endSession());
+
 $("btn-target-stop").addEventListener(
   "pointerdown",
   (/** @type {PointerEvent} */ e) => {
@@ -583,7 +723,10 @@ $("btn-target-stop").addEventListener(
 );
 $("btn-dash-stop").addEventListener("click", () => endSession());
 
-$("btn-replay").addEventListener("click", () => startSession());
+$("btn-replay").addEventListener("click", () => {
+  if (AppState.lastRoutineLaunched) startRoutine(AppState.lastRoutineLaunched);
+  else startSession(false);
+});
 $("btn-export-csv").addEventListener("click", () =>
   exportSessionCSV(AppState.lastCompletedSession),
 );
@@ -593,8 +736,11 @@ $("btn-back-lobby").addEventListener("click", () => {
 });
 
 // Initialisation
+initGuideBindings();
+initRoutineBuilder();
 buildModeSelector();
 renderHostDevicesList();
+renderWeeklyWidget($("home-weekly-widget"));
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
