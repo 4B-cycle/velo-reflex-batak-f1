@@ -1,0 +1,18 @@
+{
+  "name": "VeloReflex — Entraînement Cognitif Cyclisme",
+  "short_name": "VeloReflex",
+  "description": "Pods lumineux synchronisés P2P type Batak / BlazePod pour l'entraînement cognitif cycliste.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B0F17",
+  "theme_color": "#0B0F17",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
