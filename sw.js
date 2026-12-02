@@ -4,18 +4,23 @@ const sw = /** @type {ServiceWorkerGlobalScope} */ (
   /** @type {unknown} */ (self)
 );
 
-const CACHE_NAME = "veloreflex-cache-v2";
+const CACHE_NAME = "veloreflex-cache-v4";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
   "./style.css",
-  "./app.js",
   "./manifest.json",
   "./icon.svg",
+  "./js/state.js",
+  "./js/hardware.js",
+  "./js/storage.js",
+  "./js/network.js",
+  "./js/target-ui.js",
+  "./js/engine.js",
+  "./js/main.js",
   "https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js",
 ];
 
-// Installation : mise en cache des fichiers essentiels
 sw.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE)),
@@ -23,7 +28,6 @@ sw.addEventListener("install", (event) => {
   sw.skipWaiting();
 });
 
-// Activation : nettoyage des anciens caches
 sw.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
@@ -37,11 +41,9 @@ sw.addEventListener("activate", (event) => {
   sw.clients.claim();
 });
 
-// Stratégie Network-First avec fallback sur le cache (hors-ligne)
 sw.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
-  // Ne pas intercepter les requêtes WebRTC / serveur PeerJS
   if (
     event.request.url.includes("peerjs.com") &&
     !event.request.url.endsWith(".js")
