@@ -1,5 +1,7 @@
 import { $, AppState, showToast } from "./state.js";
 
+const CAM_SENS_KEY = "veloreflex_cam_sens_v1";
+
 export const AudioEngine = {
   /** @type {AudioContext | null} */
   ctx: null,
@@ -46,6 +48,10 @@ export const AudioEngine = {
   hitBlue() {
     this.tone(1046, 0.08, "triangle", 0.3);
   },
+  ruleSwitch() {
+    this.tone(740, 0.11, "square", 0.22);
+    setTimeout(() => this.tone(988, 0.16, "square", 0.24), 120);
+  },
   error() {
     this.tone(160, 0.22, "sawtooth", 0.3);
     setTimeout(() => this.tone(120, 0.18, "sawtooth", 0.25), 90);
@@ -88,15 +94,18 @@ export function triggerVibrate(pattern) {
   } catch (_) {}
 }
 
-/** @param {string} text */
-export function speak(text) {
-  if (!AppState.config.sensory) return;
+/**
+ * @param {string} text
+ * @param {boolean} [force]
+ */
+export function speak(text, force = false) {
+  if (!force && !AppState.config.sensory) return;
   try {
     if (!("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "fr-FR";
-    u.rate = 1.15;
+    u.rate = 1.12;
     window.speechSynthesis.speak(u);
   } catch (_) {}
 }
@@ -131,21 +140,50 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+/* =========================================================================
+   CAMÉRA SANS CONTACT + CALIBRATION DE SENSIBILITÉ EN DIRECT
+   ========================================================================= */
 export const ContactlessSensor = {
   /** @type {MediaStream | null} */
   stream: null,
   running: false,
   armed: false,
+  calibrating: false,
   /** @type {Uint8Array | null} */
   refData: null,
   /** @type {number | null} */
   rafId: null,
   /** @type {(() => void) | null} */
   onTrigger: null,
+  /** @type {((score: number, threshold: number, hit: boolean) => void) | null} */
+  onCalLevel: null,
   /** @type {CanvasRenderingContext2D | null} */
   ctx: null,
+  sensitivity: 6, // 1 (faible) à 10 (très sensible)
+
+  loadSensitivity() {
+    try {
+      const v = parseInt(localStorage.getItem(CAM_SENS_KEY) || "6", 10);
+      if (v >= 1 && v <= 10) this.sensitivity = v;
+    } catch (_) {}
+    return this.sensitivity;
+  },
+
+  /** @param {number} val */
+  setSensitivity(val) {
+    this.sensitivity = Math.max(1, Math.min(10, val));
+    try {
+      localStorage.setItem(CAM_SENS_KEY, String(this.sensitivity));
+    } catch (_) {}
+  },
+
+  getThreshold() {
+    // sens 1 -> seuil 40 (difficile) | sens 6 -> seuil 24 | sens 10 -> seuil 11 (très sensible)
+    return Math.round(43 - this.sensitivity * 3.2);
+  },
 
   async enable() {
+    this.loadSensitivity();
     if (this.stream) return true;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showToast("Caméra non supportée (HTTPS requis)");
@@ -177,11 +215,35 @@ export const ContactlessSensor = {
   disable() {
     this.running = false;
     this.armed = false;
+    this.calibrating = false;
+    this.onCalLevel = null;
     if (this.rafId) cancelAnimationFrame(this.rafId);
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;
     }
+  },
+
+  /** @param {(score: number, threshold: number, hit: boolean) => void} cb */
+  async startCalibration(cb) {
+    const ok = await this.enable();
+    if (!ok) return false;
+    this.calibrating = true;
+    this.onCalLevel = cb;
+    setTimeout(() => {
+      this.refData = this.captureLuma();
+    }, 250);
+    return true;
+  },
+
+  rezeroCalibration() {
+    this.refData = this.captureLuma();
+  },
+
+  stopCalibration() {
+    this.calibrating = false;
+    this.onCalLevel = null;
+    if (!AppState.config.contactless) this.disable();
   },
 
   /** @param {() => void} callback */
@@ -217,7 +279,7 @@ export const ContactlessSensor = {
 
   loop() {
     if (!this.running) return;
-    if (this.armed && this.refData && this.onTrigger) {
+    if ((this.armed || this.calibrating) && this.refData) {
       const curr = this.captureLuma();
       if (curr) {
         let diffSum = 0;
@@ -230,7 +292,13 @@ export const ContactlessSensor = {
         }
         const mad = diffSum / curr.length;
         const darkDrop = (refMean - currMean) / curr.length;
-        if (mad > 26 || darkDrop > 22) {
+        const score = Math.max(mad, darkDrop * 1.1);
+        const threshold = this.getThreshold();
+        const hit = score > threshold;
+
+        if (this.calibrating && this.onCalLevel) {
+          this.onCalLevel(score, threshold, hit);
+        } else if (this.armed && hit && this.onTrigger) {
           const cb = this.onTrigger;
           this.disarm();
           cb();

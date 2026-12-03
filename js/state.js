@@ -31,10 +31,7 @@ export function showView(viewId) {
   $(viewId).classList.add("active");
 }
 
-/**
- * Formate un temps en secondes en "45s" ou "12:05"
- * @param {number} totalSeconds
- */
+/** @param {number} totalSeconds */
 export function formatClock(totalSeconds) {
   const s = Math.max(0, Math.ceil(totalSeconds));
   if (s < 100) return `${s}s`;
@@ -43,10 +40,7 @@ export function formatClock(totalSeconds) {
   return `${m}:${String(rem).padStart(2, "0")}`;
 }
 
-/**
- * Découpe un identifiant "deviceId:zoneIndex"
- * @param {string} targetId
- */
+/** @param {string} targetId */
 export function splitTargetId(targetId) {
   const sep = targetId.lastIndexOf(":");
   return {
@@ -56,18 +50,44 @@ export function splitTargetId(targetId) {
 }
 
 /**
- * Métadonnées et pré-réglages rapides des 8 modes cyclisme
- * @type {Record<string, { label: string, short: string, when: string, tip: string, standingTip: string, preset: any }>}
+ * Définition des 12 modes avec description des 3 niveaux (N1 / N2 / N3)
+ * @type {Record<string, { label: string, short: string, when: string, heavy: boolean, tip: string, levels: [string, string, string], preset: any }>}
  */
 export const MODE_META = {
+  warmup: {
+    label: "0. Échauffement",
+    short: "Progressif 3–4 min (Batak doux → Go/No-Go) sans fatigue.",
+    when: "Avant course / séance",
+    heavy: false,
+    tip: "Réveille la vitesse visuelle avant le départ sans entamer ton capital nerveux.",
+    levels: [
+      "Doux (0 pression)",
+      "Standard avant séance",
+      "Tonique avant course",
+    ],
+    preset: {
+      mode: "warmup",
+      level: 2,
+      goalType: "time",
+      goalValue: 240,
+      sets: 1,
+      delayMode: "random",
+    },
+  },
   batak: {
     label: "1. Batak Classique",
-    short: "1 cible verte aléatoire. Vitesse pure.",
+    short: "Vitesse pure. N3 ajoute le double-tap sur le bleu.",
     when: "Debout / Post-vélo",
-    tip: "Idéal en échauffement ou en 3×45s debout après le vélo pour la réactivité pure.",
-    standingTip: "Écartez 2 à 4 GSM de 60 cm à 1,2 m. Regard fixe au centre.",
+    heavy: false,
+    tip: "Travail de vitesse brute et de réactivité périphérique.",
+    levels: [
+      "1 cible verte simple",
+      "Time-out 1.2s + rythme aléatoire",
+      "Time-out 0.85s + Bleu = Double-Tap !",
+    ],
     preset: {
       mode: "batak",
+      level: 2,
       goalType: "time",
       goalValue: 45,
       sets: 3,
@@ -77,118 +97,211 @@ export const MODE_META = {
   },
   gonogo: {
     label: "2. Go / No-Go",
-    short: "Vert (+1) ou Rouge piège (-1 si touché).",
+    short: "Vert (+1) ou Rouge piège (-1). Filtrage peloton.",
     when: "Peloton / Post-vélo",
-    tip: "Filtre les fausses attaques et freinages brusques. Essayez 0.8s + Alarme Chute.",
-    standingTip:
-      "Déclenchez le bras uniquement après confirmation de la couleur verte.",
+    heavy: false,
+    tip: "Filtre les fausses attaques et les coups de frein sous fatigue.",
+    levels: [
+      "Piège 1.2s (25% rouge)",
+      "Piège 0.95s (30%) + Alarme Chute",
+      "Piège 0.75s + Auto-Scale + Chute",
+    ],
     preset: {
       mode: "gonogo",
+      level: 2,
       goalType: "time",
       goalValue: 45,
       sets: 3,
       restSec: 20,
-      noGoMs: 1100,
+      noGoMs: 950,
       crashAlert: true,
-      autoScale: true,
     },
   },
   peripheral: {
     label: "3. Vision Périphérique",
-    short: "2 cibles simultanées (Verte + Bleue).",
+    short: "2 cibles simultanées + pièges rouges en N2/N3.",
     when: "Debout (2+ cibles)",
-    tip: "Élargit votre champ visuel dans un peloton dense sans tourner la tête.",
-    standingTip:
-      "Fixez un point central et touchez gauche + droite simultanément.",
+    heavy: false,
+    tip: "Élargit ton champ visuel sans quitter l’axe central des yeux.",
+    levels: [
+      "1 Vert + 1 Bleu (ordre libre)",
+      "Vert + Bleu + 1 piège Rouge à éviter",
+      "Ordre imposé (Vert PUIS Bleu) + Rouge + Time-out",
+    ],
     preset: {
       mode: "peripheral",
+      level: 2,
       goalType: "time",
       goalValue: 45,
       sets: 3,
       restSec: 20,
-      delayMode: "instant",
+    },
+  },
+  breach: {
+    label: "4. Ouverture de brèche",
+    short: "Tout rouge, 1 brèche verte s’ouvre (+ faux pièges jaunes N2/N3).",
+    when: "Sprint / Placement",
+    heavy: false,
+    tip: "Saisir une ouverture minuscule avant qu’elle ne se referme dans un final.",
+    levels: [
+      "Brèche verte 0.95s",
+      "0.75s + fausses ouvertures jaunes (piège)",
+      "Auto-Scale jusqu’à 350ms + pièges jaunes",
+    ],
+    preset: {
+      mode: "breach",
+      level: 2,
+      goalType: "time",
+      goalValue: 60,
+      sets: 3,
+      restSec: 25,
+      breachMs: 750,
+      autoScale: true,
+    },
+  },
+  bet: {
+    label: "5. BET Long Z2",
+    short: "Vigilance soutenue 15–45 min (signaux espacés 2–6s).",
+    when: "Home-Trainer Zone 2",
+    heavy: true,
+    tip: "Les temps morts imprévisibles sollicitent le cortex préfrontal et abaissent ton RPE en fin de course.",
+    levels: [
+      "Go/No-Go simple (2–6s)",
+      "Go/No-Go + Stroop + Alarme Chute",
+      "Rythme imprévisible + Auto-Scale + Stroop",
+    ],
+    preset: {
+      mode: "bet",
+      level: 2,
+      goalType: "time",
+      goalValue: 1200,
+      sets: 1,
+      betPace: "peloton",
+      autoScale: true,
+      crashAlert: true,
+    },
+  },
+  radiods: {
+    label: "6. Double-Tâche Radio DS",
+    short: "Go/No-Go visuel + consignes vocales & inversions en direct.",
+    when: "Z2 / Surcharge course",
+    heavy: true,
+    tip: "Reproduit le cumul vue + oreillette en peloton. Laisse le son activé !",
+    levels: [
+      'Ordres ponctuels ("Ignore prochain vert")',
+      "+ Inversions temporaires 10s (Rouge=GO)",
+      "+ Interdiction de zone (ex: colonne gauche)",
+    ],
+    preset: {
+      mode: "radiods",
+      level: 2,
+      goalType: "time",
+      goalValue: 600,
+      sets: 1,
+      betPace: "active",
+      autoScale: true,
+    },
+  },
+  switch: {
+    label: "7. Bascule de règle",
+    short: "Toutes les 15–22s, Vert et Bleu inversent leur rôle sans pause.",
+    when: "Flexibilité cognitive",
+    heavy: true,
+    tip: "Entraîne le changement de décision instantané sur bordure ou chute.",
+    levels: [
+      "Bascule lente (22s), rythme posé",
+      "Bascule 16s + time-out 1.4s",
+      "Bascule rapide (12s) + piège Rouge permanent",
+    ],
+    preset: {
+      mode: "switch",
+      level: 2,
+      goalType: "time",
+      goalValue: 60,
+      sets: 3,
+      restSec: 25,
+    },
+  },
+  stroop: {
+    label: "8. Conflit Stroop",
+    short: 'Couleur vs mot contradictoire (ex: Vert + "STOP").',
+    when: "Charge mentale",
+    heavy: true,
+    tip: "Force le cerveau à inhiber un faux signal visuel.",
+    levels: [
+      "Suivre la COULEUR (1.2s)",
+      "Suivre le MOT (1.0s)",
+      "Bascule auto Couleur ↔ Mot toutes les 20s",
+    ],
+    preset: {
+      mode: "stroop",
+      level: 2,
+      goalType: "time",
+      goalValue: 60,
+      sets: 3,
+      restSec: 25,
+      stroopRule: "word",
+    },
+  },
+  mirror: {
+    label: "9. Miroir (Flèches ← →)",
+    short: "La flèche indique la cible voisine (ou opposée en N3).",
+    when: "Debout / Coordination",
+    heavy: false,
+    tip: "Dissocie regard central et action latérale. Range tes GSM dans l’ordre ↑/↓.",
+    levels: [
+      "Flèche bleue = cible voisine",
+      "+ Flèche rouge = piège (ne pas toucher)",
+      "+ Flèche jaune = cible opposée",
+    ],
+    preset: {
+      mode: "mirror",
+      level: 2,
+      goalType: "time",
+      goalValue: 45,
+      sets: 3,
+      restSec: 20,
+      delayMode: "random",
     },
   },
   simon: {
-    label: "4. Mémoire (Simon)",
-    short: "Reproduire une séquence de 3 à 4 cibles.",
+    label: "10. Mémoire (Simon)",
+    short: "Reproduire 3–4 cibles (ou à l’envers en N3 !).",
     when: "Jour léger / Récup",
-    tip: "Travaille la mémoire de travail et l’anticipation d’enchaînements techniques.",
-    standingTip:
-      "Utilisez 4 à 6 cibles (ou 1 GSM en 6 cases) pour plus de défi.",
+    heavy: false,
+    tip: "Développe la mémoire de travail et la lecture d’enchaînements.",
+    levels: [
+      "3 cases, rythme normal",
+      "4 cases, rythme rapide",
+      "ORDRE INVERSÉ (refaire la séquence à l’envers)",
+    ],
     preset: {
       mode: "simon",
+      level: 2,
       goalType: "time",
       goalValue: 60,
       sets: 2,
       restSec: 20,
     },
   },
-  bet: {
-    label: "5. BET Long Z2 (Home-Trainer)",
-    short: "Signaux espacés 2–7s (Go/No-Go + Stroop) sur 15–45 min.",
-    when: "Home-Trainer Zone 2",
-    tip: "Baisse la perception de l’effort (RPE) et renforce la lucidité en fin de course. 2×/sem max.",
-    standingTip:
-      "1 ou 2 GSM devant le cintre avec Sans Contact ou grille 2–4 cases.",
+  duel: {
+    label: "11. Duel 2 Joueurs",
+    short: "J1 = Vert vs J2 = Bleu sur les mêmes écrans.",
+    when: "Stage / Coéquipier",
+    heavy: false,
+    tip: "Les deux couleurs s’allument ensemble : premier sur sa couleur marque 1 point !",
+    levels: [
+      "Classique (Vert vs Bleu)",
+      "Rapide + piège Rouge (-1 pt)",
+      "Sprint + inversion surprise",
+    ],
     preset: {
-      mode: "bet",
-      goalType: "time",
-      goalValue: 1200,
-      sets: 1,
-      delayMode: "course",
-      noGoMs: 1100,
-      crashAlert: true,
-      autoScale: true,
-    },
-  },
-  breach: {
-    label: "6. Ouverture de brèche",
-    short: "Tout est rouge, 1 brèche verte s’ouvre brièvement.",
-    when: "Sprint / Placement",
-    tip: "Entraîne le réflexe décisif avant qu’une porte ne se referme dans un final.",
-    standingTip: "Mains en garde devant le torse. Fenêtre 0.7s–0.95s.",
-    preset: {
-      mode: "breach",
-      goalType: "time",
-      goalValue: 60,
-      sets: 3,
-      restSec: 25,
-      breachMs: 950,
-      autoScale: true,
-    },
-  },
-  stroop: {
-    label: "7. Conflit / Feinte (Stroop)",
-    short: 'Couleur vs mot contradictoire (Vert + "STOP").',
-    when: "Charge mentale",
-    tip: 'Résiste aux faux signaux visuels. La règle "Suivre le MOT" est la plus exigeante.',
-    standingTip:
-      "Top en fin de Z2 ou en 3×60s debout les jours sans séance clé le lendemain.",
-    preset: {
-      mode: "stroop",
-      goalType: "time",
-      goalValue: 60,
-      sets: 3,
-      restSec: 25,
-      stroopRule: "word",
-      noGoMs: 1100,
-    },
-  },
-  mirror: {
-    label: "8. Miroir (Flèches ← →)",
-    short: "La flèche indique la cible voisine à toucher.",
-    when: "Debout / Coordination",
-    tip: "Dissocie le regard central et l’action latérale. Nécessite 2+ cibles.",
-    standingTip:
-      "Alignez vos GSM de gauche à droite dans le même ordre que l’onglet GSM (↑ ↓).",
-    preset: {
-      mode: "mirror",
+      mode: "duel",
+      level: 1,
       goalType: "time",
       goalValue: 45,
       sets: 3,
       restSec: 20,
-      delayMode: "random",
     },
   },
 };
@@ -198,6 +311,7 @@ export const AppState = {
   role: null,
   peer: null,
   sessionCode: null,
+  lastGuestCode: null,
   hostConn: null,
   guestNum: 2,
   guestName: "Tél. #2",
@@ -209,21 +323,21 @@ export const AppState = {
     zones: 1,
   },
 
-  /** Ordre explicite gauche → droite des appareils (pour Miroir ← →) */
   deviceOrder: ["host"],
-
   guests: new Map(),
 
   config: {
     mode: "batak",
+    level: 2, // 1 | 2 | 3
     goalType: "time",
     goalValue: 45,
     sets: 1,
     restSec: 20,
-    delayMode: "instant",
-    noGoMs: 1100,
-    breachMs: 950,
-    stroopRule: "color",
+    delayMode: "instant", // 'instant' | 'random' | 'course'
+    betPace: "peloton", // 'active' | 'peloton' | 'vigilance'
+    noGoMs: 1050,
+    breachMs: 900,
+    stroopRule: "color", // 'color' | 'word' | 'mixed'
     timeoutMs: 0,
     autoScale: false,
     crashAlert: false,
@@ -241,7 +355,7 @@ export const AppState = {
     pausedAt: 0,
     inRest: false,
     currentSet: 1,
-    routine: null, // { name, blocks, blockIdx } | null
+    routine: null,
     devices: [],
     targets: [],
     stimCounter: 0,
@@ -249,13 +363,21 @@ export const AppState = {
     lastTargetId: null,
     lastCrashAt: 0,
 
-    // Auto-Scale en direct
-    liveNoGoMs: 1100,
-    liveBreachMs: 950,
+    // États dynamiques des modes avancés
+    liveNoGoMs: 1050,
+    liveBreachMs: 900,
     streakGood: 0,
     streakBad: 0,
+    switchRule: "green", // 'green' | 'blue'
+    lastSwitchAt: 0,
+    stroopLiveRule: "color", // 'color' | 'word'
+    radioRule: "normal", // 'normal' | 'invert' | 'skip_next_green' | 'no_left'
+    radioRuleUntil: 0,
+    lastRadioOrderAt: 0,
+    periphNextColor: "green", // Pour Vision Périph N3 (Vert puis Bleu)
+    duelScores: [0, 0], // [J1 Vert, J2 Bleu]
 
-    // Statistiques
+    // Stats
     score: 0,
     validHits: 0,
     setValidHits: 0,
@@ -266,6 +388,7 @@ export const AppState = {
     sessionStartTime: 0,
     setStartTime: 0,
 
+    // Simon
     simonSeq: [],
     simonStep: 0,
     simonAccepting: false,
@@ -294,7 +417,6 @@ export function removeDeviceFromOrder(id) {
 }
 
 /**
- * Déplace un appareil vers le haut (-1) ou le bas (+1)
  * @param {string} id
  * @param {number} dir
  */
@@ -308,9 +430,6 @@ export function moveDeviceOrder(id, dir) {
   arr[next] = tmp;
 }
 
-/**
- * Retourne tous les appareils (Hôte + Invités) dans l'ordre configuré
- */
 export function getOrderedDevices() {
   /** @type {any[]} */
   const list = [];

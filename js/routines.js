@@ -5,33 +5,64 @@ import {
   getWeeklySummary,
   loadCustomRoutines,
   saveCustomRoutine,
+  setWeeklyGoal,
 } from "./storage.js";
+
+export const BENCHMARK_ROUTINE = {
+  id: "benchmark-3min",
+  name: "Test Étalon 3 min (Benchmark)",
+  isBenchmark: true,
+  durationLabel: "3 min fixes",
+  when: "Toutes les 2–3 semaines · Score /100",
+  blocks: [
+    {
+      mode: "batak",
+      level: 2,
+      goalType: "time",
+      goalValue: 60,
+      sets: 1,
+      delayMode: "instant",
+      blockRestSec: 15,
+    },
+    {
+      mode: "gonogo",
+      level: 2,
+      goalType: "time",
+      goalValue: 60,
+      sets: 1,
+      noGoMs: 900,
+      delayMode: "instant",
+      blockRestSec: 15,
+    },
+    {
+      mode: "stroop",
+      level: 2,
+      goalType: "time",
+      goalValue: 60,
+      sets: 1,
+      stroopRule: "word",
+      noGoMs: 1000,
+      delayMode: "instant",
+      blockRestSec: 15,
+    },
+  ],
+};
 
 export const PRESET_ROUTINES = [
   {
     id: "pre-race",
-    name: "Activation Avant-Course",
+    name: "Échauffement Avant-Course",
     durationLabel: "~4 min",
-    when: "Échauffement nerveux (sans fatigue)",
+    when: "Avant le départ (0 fatigue mentale)",
     blocks: [
       {
-        mode: "batak",
+        mode: "warmup",
+        level: 2,
         goalType: "time",
-        goalValue: 30,
-        sets: 2,
-        restSec: 15,
-        delayMode: "instant",
-        blockRestSec: 20,
-      },
-      {
-        mode: "gonogo",
-        goalType: "time",
-        goalValue: 30,
-        sets: 2,
-        restSec: 15,
-        noGoMs: 1100,
+        goalValue: 240,
+        sets: 1,
         delayMode: "random",
-        blockRestSec: 20,
+        blockRestSec: 15,
       },
     ],
   },
@@ -43,6 +74,7 @@ export const PRESET_ROUTINES = [
     blocks: [
       {
         mode: "batak",
+        level: 2,
         goalType: "time",
         goalValue: 45,
         sets: 2,
@@ -52,31 +84,33 @@ export const PRESET_ROUTINES = [
       },
       {
         mode: "gonogo",
+        level: 2,
         goalType: "time",
         goalValue: 45,
         sets: 3,
         restSec: 20,
-        noGoMs: 1000,
+        noGoMs: 950,
         crashAlert: true,
         autoScale: true,
         blockRestSec: 25,
       },
       {
         mode: "peripheral",
+        level: 2,
         goalType: "time",
         goalValue: 45,
         sets: 2,
         restSec: 20,
-        delayMode: "instant",
         blockRestSec: 25,
       },
       {
         mode: "breach",
+        level: 2,
         goalType: "time",
         goalValue: 45,
         sets: 2,
         restSec: 20,
-        breachMs: 950,
+        breachMs: 800,
         autoScale: true,
         blockRestSec: 25,
       },
@@ -86,10 +120,11 @@ export const PRESET_ROUTINES = [
     id: "peloton",
     name: "Peloton Nerveux & Sprint",
     durationLabel: "~9 min",
-    when: "Placement, feintes & vision (2+ cibles)",
+    when: "Placement, feintes & flexibilité (2+ cibles)",
     blocks: [
       {
         mode: "mirror",
+        level: 2,
         goalType: "time",
         goalValue: 45,
         sets: 2,
@@ -98,22 +133,22 @@ export const PRESET_ROUTINES = [
         blockRestSec: 25,
       },
       {
-        mode: "stroop",
+        mode: "switch",
+        level: 2,
         goalType: "time",
         goalValue: 45,
         sets: 2,
         restSec: 20,
-        stroopRule: "word",
-        noGoMs: 1100,
         blockRestSec: 25,
       },
       {
         mode: "breach",
+        level: 3,
         goalType: "time",
         goalValue: 45,
         sets: 2,
         restSec: 20,
-        breachMs: 850,
+        breachMs: 700,
         autoScale: true,
         blockRestSec: 25,
       },
@@ -121,31 +156,32 @@ export const PRESET_ROUTINES = [
   },
   {
     id: "ht-z2",
-    name: "Home-Trainer BET Z2",
-    durationLabel: "~30 min",
+    name: "Home-Trainer BET Z2 + Radio DS",
+    durationLabel: "~26 min",
     when: "Endurance mentale sur rouleaux",
     blocks: [
       {
         mode: "bet",
+        level: 2,
         goalType: "time",
         goalValue: 900,
         sets: 1,
-        delayMode: "course",
-        noGoMs: 1100,
+        betPace: "peloton",
+        noGoMs: 1050,
         crashAlert: true,
         autoScale: true,
-        blockRestSec: 240,
+        blockRestSec: 180,
       },
       {
-        mode: "stroop",
+        mode: "radiods",
+        level: 2,
         goalType: "time",
-        goalValue: 660,
+        goalValue: 600,
         sets: 1,
-        delayMode: "course",
-        stroopRule: "color",
-        noGoMs: 1100,
+        betPace: "peloton",
+        noGoMs: 1050,
         autoScale: true,
-        blockRestSec: 240,
+        blockRestSec: 180,
       },
     ],
   },
@@ -154,7 +190,7 @@ export const PRESET_ROUTINES = [
 /** @type {any[]} */
 let builderBlocks = [];
 /** @type {string[]} */
-let selectedIcsDays = ["TU", "TH"];
+let selectedIcsDays = ["TU", "TH", "SA"];
 let icsTime = "18:30";
 
 /** @type {((routine: any) => void) | null} */
@@ -166,26 +202,32 @@ export function setRoutineLaunchHandler(cb) {
 }
 
 /**
- * Affiche le widget de suivi hebdo + garde-fou mental dans un conteneur donné
+ * Widget Hebdo avec objectif réglable (2 à 6 séances/sem.) + suivi blocs lourds
  * @param {HTMLElement} container
  */
 export function renderWeeklyWidget(container) {
-  const { daysDone, todayIdx, sessionsCount, activeDays } = getWeeklySummary();
+  if (!container) return;
+  const { daysDone, todayIdx, sessionsCount, heavyCount, weeklyGoal } =
+    getWeeklySummary();
   const labels = ["L", "M", "M", "J", "V", "S", "D"];
 
   let alertHtml = "";
-  if (sessionsCount >= 3) {
-    alertHtml = `<div class="weekly-alert warn">⚠️ ${sessionsCount} séances cette semaine : charge mentale suffisante, privilégie la fraîcheur avant tes séances clés.</div>`;
-  } else if (sessionsCount === 0) {
-    alertHtml = `<div class="weekly-alert">🎯 Objectif conseillé : 2 à 3 séances cognitives / semaine (Z2 ou post-vélo).</div>`;
+  if (heavyCount >= 3) {
+    alertHtml = `<div class="weekly-alert warn">⚠️ ${heavyCount} blocs lourds (Z2/Stroop/Radio) cette semaine : garde tes prochaines séances en format court (Batak/Échauffement).</div>`;
+  } else if (sessionsCount >= weeklyGoal) {
+    alertHtml = `<div class="weekly-alert">🏆 Objectif atteint (${sessionsCount}/${weeklyGoal}) ! Tu peux continuer en format court si tu te sens frais.</div>`;
   } else {
-    alertHtml = `<div class="weekly-alert">✅ ${sessionsCount} séance${sessionsCount > 1 ? "s" : ""} (${activeDays} j) cette semaine. Encore ${3 - sessionsCount} max recommandée${3 - sessionsCount > 1 ? "s" : ""}.</div>`;
+    alertHtml = `<div class="weekly-alert">🎯 ${sessionsCount}/${weeklyGoal} séances cette semaine (${heavyCount} bloc${heavyCount > 1 ? "s" : ""} lourd${heavyCount > 1 ? "s" : ""}). Les échauffements ne comptent pas en charge.</div>`;
   }
 
   container.innerHTML = `
     <div class="row-between no-margin">
-      <h2 class="no-margin">Charge cognitive hebdo</h2>
-      <span class="badge-green">${sessionsCount} / 3 sem.</span>
+      <h2 class="no-margin">Suivi semaine</h2>
+      <div class="goal-stepper">
+        <button class="goal-step-btn" id="btn-wgoal-minus">−</button>
+        <span class="badge-green">${sessionsCount} / ${weeklyGoal}</span>
+        <button class="goal-step-btn" id="btn-wgoal-plus">+</button>
+      </div>
     </div>
     <div class="weekly-dots">
       ${labels
@@ -201,49 +243,60 @@ export function renderWeeklyWidget(container) {
     </div>
     ${alertHtml}
   `;
+
+  $("btn-wgoal-minus").addEventListener("click", () => {
+    setWeeklyGoal(weeklyGoal - 1);
+    renderWeeklyWidget(container);
+  });
+  $("btn-wgoal-plus").addEventListener("click", () => {
+    setWeeklyGoal(weeklyGoal + 1);
+    renderWeeklyWidget(container);
+  });
 }
 
-/**
- * Rendu complet de l'onglet Routines (Pré-faites + Perso + Rappel Agenda .ics)
- */
 export function renderRoutinesTab() {
   const root = $("routines-tab-content");
   root.innerHTML = "";
 
-  // 1) Bouton créer routine perso
+  // 1) Test Étalon 3 min (Benchmark)
+  root.appendChild(createRoutineCard(BENCHMARK_ROUTINE, false, true));
+
+  // 2) Bouton créer routine perso
   const createBtn = document.createElement("button");
   createBtn.className = "btn-secondary";
   createBtn.textContent = "➕ Créer ma routine personnalisée";
   createBtn.addEventListener("click", openRoutineBuilder);
   root.appendChild(createBtn);
 
-  // 2) Routines perso sauvegardées
+  // 3) Routines perso
   const custom = loadCustomRoutines();
   if (custom.length > 0) {
     const h = document.createElement("h2");
     h.textContent = "Mes routines perso";
     h.className = "no-margin";
     root.appendChild(h);
-    custom.forEach((r) => root.appendChild(createRoutineCard(r, true)));
+    custom.forEach((r) => root.appendChild(createRoutineCard(r, true, false)));
   }
 
-  // 3) Routines cyclisme prêtes à l'emploi
+  // 4) Routines cyclisme prêtes à l'emploi
   const hPreset = document.createElement("h2");
   hPreset.textContent = "Routines cyclisme (mains libres)";
   hPreset.className = "no-margin";
   root.appendChild(hPreset);
-  PRESET_ROUTINES.forEach((r) => root.appendChild(createRoutineCard(r, false)));
+  PRESET_ROUTINES.forEach((r) =>
+    root.appendChild(createRoutineCard(r, false, false)),
+  );
 
-  // 4) Rappel Agenda .ics (100% natif iOS & Android sans serveur)
+  // 5) Rappel Agenda .ics
   const icsCard = document.createElement("div");
   icsCard.className = "card stack-10";
   icsCard.innerHTML = `
     <h2 class="no-margin">🔔 Rappel Agenda (iOS / Android)</h2>
-    <p class="muted-small">Crée un rappel récurrent natif dans ton calendrier avec le lien direct vers VeloReflex.</p>
+    <p class="muted-small">Crée un rappel récurrent dans ton calendrier avec le lien direct vers VeloReflex.</p>
     <div class="day-picker" id="ics-days"></div>
     <div class="grid-2" style="align-items:end;">
       <div>
-        <label class="field-label" for="ics-time">Heure du rappel</label>
+        <label class="field-label" for="ics-time">Heure</label>
         <input type="time" id="ics-time" class="text-input" value="${icsTime}" />
       </div>
       <button class="btn-primary" id="btn-download-ics" style="min-height:44px;">📅 Créer .ics</button>
@@ -268,11 +321,9 @@ export function renderRoutinesTab() {
       "day-btn" + (selectedIcsDays.includes(d.code) ? " selected" : "");
     b.textContent = d.lbl;
     b.addEventListener("click", () => {
-      if (selectedIcsDays.includes(d.code)) {
+      if (selectedIcsDays.includes(d.code))
         selectedIcsDays = selectedIcsDays.filter((x) => x !== d.code);
-      } else {
-        selectedIcsDays.push(d.code);
-      }
+      else selectedIcsDays.push(d.code);
       b.classList.toggle("selected", selectedIcsDays.includes(d.code));
     });
     daysWrap.appendChild(b);
@@ -299,10 +350,11 @@ export function renderRoutinesTab() {
 /**
  * @param {any} routine
  * @param {boolean} isCustom
+ * @param {boolean} isBench
  */
-function createRoutineCard(routine, isCustom) {
+function createRoutineCard(routine, isCustom, isBench) {
   const card = document.createElement("div");
-  card.className = "routine-card";
+  card.className = "routine-card" + (isBench ? " benchmark" : "");
 
   const summary = routine.blocks
     .map((/** @type {any} */ b) => {
@@ -311,20 +363,20 @@ function createRoutineCard(routine, isCustom) {
         b.goalValue >= 120
           ? `${Math.round(b.goalValue / 60)}min`
           : `${b.goalValue}s`;
-      return `${b.sets > 1 ? `${b.sets}×` : ""}${dur} ${name}`;
+      return `${b.sets > 1 ? `${b.sets}×` : ""}${dur} ${name} N${b.level || 2}`;
     })
     .join(" → ");
 
   card.innerHTML = `
     <div class="routine-top">
       <div>
-        <div class="routine-title">${routine.name}</div>
+        <div class="routine-title">${isBench ? "🏆 " : ""}${routine.name}</div>
         <div class="routine-meta">${routine.durationLabel || `${routine.blocks.length} bloc(s)`} · ${routine.when || "Routine perso"}</div>
       </div>
-      ${isCustom ? '<button class="btn-icon danger" data-del="1" title="Supprimer">✕</button>' : ""}
+      ${isCustom ? '<button class="btn-icon danger" data-del="1">✕</button>' : ""}
     </div>
     <div class="routine-steps">${summary}</div>
-    <button class="btn-primary" data-run="1" style="min-height:42px; font-size:0.9rem;">▶ Lancer cette routine</button>
+    <button class="btn-primary" data-run="1" style="min-height:42px; font-size:0.9rem;">▶ Lancer</button>
   `;
 
   card.querySelector("[data-run]")?.addEventListener("click", () => {
@@ -340,12 +392,8 @@ function createRoutineCard(routine, isCustom) {
   return card;
 }
 
-/* =========================================================================
-   CRÉATEUR DE ROUTINE PERSO
-   ========================================================================= */
 export function initRoutineBuilder() {
-  const select = $("rb-mode");
-  select.innerHTML = Object.entries(MODE_META)
+  $("rb-mode").innerHTML = Object.entries(MODE_META)
     .map(([k, m]) => `<option value="${k}">${m.label}</option>`)
     .join("");
 
@@ -355,6 +403,10 @@ export function initRoutineBuilder() {
 
   $("btn-rb-add-block").addEventListener("click", () => {
     const mode = /** @type {HTMLSelectElement} */ ($("rb-mode")).value;
+    const level = parseInt(
+      /** @type {HTMLSelectElement} */ ($("rb-level")).value,
+      10,
+    );
     const goalValue = parseInt(
       /** @type {HTMLSelectElement} */ ($("rb-dur")).value,
       10,
@@ -374,12 +426,13 @@ export function initRoutineBuilder() {
 
     builderBlocks.push({
       mode,
+      level,
       goalType: "time",
       goalValue,
       sets,
       restSec,
       blockRestSec,
-      delayMode: mode === "bet" ? "course" : "instant",
+      delayMode: ["bet", "radiods"].includes(mode) ? "course" : "instant",
     });
     renderBuilderBlocks();
   });
@@ -420,8 +473,7 @@ export function openRoutineBuilder() {
 function renderBuilderBlocks() {
   const wrap = $("rb-blocks-list");
   if (builderBlocks.length === 0) {
-    wrap.innerHTML =
-      '<div class="muted-small">Aucun bloc ajouté pour le moment.</div>';
+    wrap.innerHTML = '<div class="muted-small">Aucun bloc ajouté.</div>';
     return;
   }
   wrap.innerHTML = "";
@@ -432,7 +484,7 @@ function renderBuilderBlocks() {
       b.goalValue >= 120
         ? `${Math.round(b.goalValue / 60)}min`
         : `${b.goalValue}s`;
-    div.innerHTML = `<span><strong>${idx + 1}.</strong> ${MODE_META[b.mode].label} · ${b.sets}×${dur}</span>`;
+    div.innerHTML = `<span><strong>${idx + 1}.</strong> ${MODE_META[b.mode].label} N${b.level} · ${b.sets}×${dur}</span>`;
     const del = document.createElement("button");
     del.className = "btn-icon danger";
     del.textContent = "✕";

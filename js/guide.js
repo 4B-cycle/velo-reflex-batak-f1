@@ -19,43 +19,48 @@ function renderGuideTab(tab) {
   if (tab === "ht") {
     body.innerHTML = `
       <div class="guide-card">
-        <h3>🚲 Pourquoi en Zone 2 (Home-Trainer) ?</h3>
+        <h3>🚲 Pourquoi les temps morts (2–7s) en Zone 2 ?</h3>
         <ul class="guide-bullets">
-          <li><strong>Effet BET :</strong> habitue le cerveau à la fatigue centrale et réduit la perception de l'effort (RPE) en fin de course.</li>
-          <li><strong>Dosage idéal :</strong> 20 à 45 min, <strong>2× par semaine max</strong>. Évitez la veille d'une séance clé intense ou d'une course.</li>
-          <li><strong>Installation :</strong> 1 ou 2 GSM devant le cintre avec <em>Sans Contact</em> activé, ou 1 GSM en 4–6 cases.</li>
-          <li><strong>Bouton ⏸ Pause :</strong> disponible en haut à droite pour boire ou régler le ventilateur sans perdre la série.</li>
+          <li><strong>Vigilance soutenue :</strong> rester prêt pendant un vide imprévisible sollicite le cortex préfrontal — la zone qui régule ta perception de l'effort (RPE).</li>
+          <li><strong>Effet concret :</strong> après 4–6 semaines, à watts égaux dans la dernière heure, l'effort paraît moins dur mentalement.</li>
+          <li><strong>Dosage :</strong> 20–35 min en Z2 (<em>BET Long Z2</em> ou <em>Radio DS</em>). Évite la veille d'une course ou d'une séance clé PMA/seuil.</li>
+          <li><strong>Confort :</strong> utilise le bouton <strong>⏸ Pause</strong> si tu dois boire ou ajuster le ventilateur.</li>
         </ul>
-        <button class="btn-primary" id="btn-guide-apply-z2" style="margin-top:6px;">⚡ Appliquer réglage BET Z2 (20 min)</button>
+        <div class="grid-2" style="margin-top:6px;">
+          <button class="btn-primary" id="btn-g-bet" style="min-height:40px; font-size:0.84rem;">⚡ BET Z2</button>
+          <button class="btn-secondary" id="btn-g-radio" style="min-height:40px; font-size:0.84rem;">📻 Radio DS</button>
+        </div>
       </div>
     `;
-    $("btn-guide-apply-z2").addEventListener("click", () => {
+    $("btn-g-bet").addEventListener("click", () =>
+      applyAndClose(MODE_META.bet.preset, "BET Long Z2 configuré !"),
+    );
+    $("btn-g-radio").addEventListener("click", () =>
       applyAndClose(
-        MODE_META.bet.preset,
-        "Réglage BET Long Z2 (20 min) appliqué !",
-      );
-    });
+        MODE_META.radiods.preset,
+        "Double-Tâche Radio DS configuré !",
+      ),
+    );
   } else if (tab === "stand") {
     body.innerHTML = `
       <div class="guide-card">
-        <h3>🧍 Comment s'installer debout ?</h3>
+        <h3>🧍 Utilisation debout (Post-séance)</h3>
         <ul class="guide-bullets">
-          <li><strong>Placement :</strong> écartez 2 à 4 GSM de <strong>60 cm à 1,20 m</strong> (mur avec Patafix/velcro, rack de muscu ou table large).</li>
-          <li><strong>Avec 2 GSM seulement :</strong> mettez 2 ou 4 cases sur chaque téléphone dans l'onglet <em>GSM</em>.</li>
-          <li><strong>Posture :</strong> à longueur de bras tendu, genoux souples, mains en garde au torse. Fixez un point neutre au centre.</li>
-          <li><strong>Quand :</strong> 10–12 min juste après une sortie vélo pour travailler la lucidité sous fatigue résiduelle.</li>
+          <li><strong>Installation :</strong> écarte 2 à 4 GSM de <strong>60 cm à 1,20 m</strong> (mur avec Patafix/velcro, rack ou table large).</li>
+          <li><strong>Avec 2 GSM :</strong> mets 2 ou 4 cases sur chaque téléphone dans l'onglet <em>📱 GSM</em>.</li>
+          <li><strong>Posture :</strong> à longueur de bras, genoux souples, mains au torse, regard fixé au centre.</li>
+          <li><strong>Progression :</strong> dès que tu dépasses <strong>90% de réussite</strong>, passe au Niveau supérieur (N1 → N2 → N3).</li>
         </ul>
       </div>
       <div class="guide-card">
-        <h3>⏱️ Enchaînement type (12 min)</h3>
-        <ul class="guide-bullets">
-          <li>2×45s Batak Classique (échauffement)</li>
-          <li>3×45s Go / No-Go + Alarme Chute (filtrage peloton)</li>
-          <li>2×45s Vision Périphérique + 2×45s Ouverture de brèche</li>
-        </ul>
-        <p class="muted-small">Astuce : lancez directement la routine <strong>« Post-Séance Debout »</strong> dans l'onglet <em>🔁 Routines</em> pour tout enchaîner en mains libres.</p>
+        <h3>🏁 Avant une course</h3>
+        <p class="muted-small">Utilise uniquement le <strong>Mode 0 · Échauffement (4 min)</strong> pour réveiller les réflexes sans fatiguer le système nerveux.</p>
+        <button class="btn-secondary" id="btn-g-warm" style="margin-top:4px;">⚡ Appliquer Mode Échauffement</button>
       </div>
     `;
+    $("btn-g-warm").addEventListener("click", () =>
+      applyAndClose(MODE_META.warmup.preset, "Mode Échauffement configuré !"),
+    );
   } else {
     Object.entries(MODE_META).forEach(([key, m]) => {
       const det = document.createElement("details");
@@ -67,14 +72,19 @@ function renderGuideTab(tab) {
         </summary>
         <div class="acc-body">
           <p>${m.tip}</p>
-          <p class="muted-small"><strong>Placement :</strong> ${m.standingTip}</p>
-          <button class="btn-secondary" data-apply="${key}">⚡ Appliquer ce réglage</button>
+          <div class="muted-small">
+            <strong>N1 :</strong> ${m.levels[0]}<br/>
+            <strong>N2 :</strong> ${m.levels[1]}<br/>
+            <strong>N3 :</strong> ${m.levels[2]}
+          </div>
+          <button class="btn-secondary" data-apply="${key}">⚡ Appliquer ce mode</button>
         </div>
       `;
-      const btn = det.querySelector("button");
-      btn?.addEventListener("click", () =>
-        applyAndClose(m.preset, `${m.label} configuré !`),
-      );
+      det
+        .querySelector("button")
+        ?.addEventListener("click", () =>
+          applyAndClose(m.preset, `${m.label} appliqué !`),
+        );
       body.appendChild(det);
     });
   }

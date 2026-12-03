@@ -4,7 +4,7 @@ const sw = /** @type {ServiceWorkerGlobalScope} */ (
   /** @type {unknown} */ (self)
 );
 
-const CACHE_NAME = "veloreflex-cache-v5";
+const CACHE_NAME = "veloreflex-cache-v6";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
@@ -14,6 +14,7 @@ const ASSETS_TO_CACHE = [
   "./js/state.js",
   "./js/hardware.js",
   "./js/storage.js",
+  "./js/coach.js",
   "./js/target-ui.js",
   "./js/network.js",
   "./js/engine.js",

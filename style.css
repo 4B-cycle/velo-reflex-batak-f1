@@ -10,6 +10,7 @@
   --red: #ff1744;
   --blue: #00b0ff;
   --amber: #ffd600;
+  --orange: #ff9100;
 }
 
 * {
@@ -25,7 +26,7 @@ input,
 select {
   user-select: text;
   -webkit-user-select: text;
-  font-size: 16px; /* Empêche le zoom auto sur Safari iOS */
+  font-size: 16px;
 }
 
 html,
@@ -226,18 +227,53 @@ h2 {
   border-radius: 14px;
   padding: 14px;
 }
-.tip-card {
-  margin-top: auto;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  line-height: 1.45;
-}
-.tip-card strong {
-  color: var(--text);
-}
 .wait-card {
   width: 100%;
   padding: 26px 16px;
+}
+
+/* Coach du jour & Verdict */
+.coach-card {
+  border-color: rgba(0, 230, 118, 0.45);
+  background: linear-gradient(
+    160deg,
+    rgba(0, 230, 118, 0.08),
+    var(--surface) 60%
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.coach-rec-box {
+  background: #0f172a;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.coach-rec-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--green);
+}
+.coach-rec-why {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+.coach-verdict-card {
+  border-color: rgba(0, 176, 255, 0.45);
+  background: linear-gradient(145deg, rgba(0, 176, 255, 0.1), var(--surface));
+  font-size: 0.85rem;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.coach-verdict-card strong {
+  color: var(--blue);
 }
 
 /* Champs formulaires */
@@ -260,12 +296,13 @@ h2 {
   font-family: inherit;
   outline: none;
 }
-.text-input:focus,
-.select-input:focus {
-  border-color: var(--blue);
+.range-input {
+  width: 100%;
+  accent-color: var(--green);
+  height: 28px;
 }
 
-/* Boutons (zones tactiles >= 44px) */
+/* Boutons */
 button {
   font-family: inherit;
   border: none;
@@ -278,22 +315,25 @@ button {
 button:active {
   transform: scale(0.97);
 }
+button:disabled {
+  opacity: 0.35;
+}
 
 .btn-primary {
   background: var(--green);
   color: #051a0d;
-  min-height: 48px;
-  padding: 12px 16px;
-  font-size: 1rem;
+  min-height: 46px;
+  padding: 11px 16px;
+  font-size: 0.96rem;
   width: 100%;
 }
 .btn-secondary {
   background: var(--surface-light);
   color: var(--text);
   border: 1px solid var(--border);
-  min-height: 44px;
-  padding: 11px 12px;
-  font-size: 0.88rem;
+  min-height: 42px;
+  padding: 10px 12px;
+  font-size: 0.86rem;
   width: 100%;
 }
 .btn-danger {
@@ -318,7 +358,7 @@ button:active {
   min-width: 36px;
   min-height: 36px;
   padding: 4px 8px;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
@@ -329,7 +369,7 @@ button:active {
   border-color: rgba(255, 23, 68, 0.45);
 }
 
-/* Widget Hebdo Accueil & Routines */
+/* Widget Hebdo */
 .weekly-card {
   display: flex;
   flex-direction: column;
@@ -374,19 +414,34 @@ button:active {
   border-radius: 9px;
   background: rgba(0, 176, 255, 0.1);
   color: #cbd5e1;
+  line-height: 1.35;
 }
 .weekly-alert.warn {
   background: rgba(255, 214, 0, 0.14);
   color: var(--amber);
 }
+.goal-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.goal-step-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--surface-light);
+  color: var(--text);
+  border: 1px solid var(--border);
+  font-size: 0.9rem;
+}
 
-/* Accueil */
+/* Accueil Rôles */
 .role-btn {
   display: flex;
   align-items: center;
   gap: 12px;
   text-align: left;
-  padding: 15px;
+  padding: 14px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 15px;
@@ -395,12 +450,12 @@ button:active {
 }
 .role-btn.highlight {
   border-color: var(--green);
-  background: linear-gradient(135deg, rgba(0, 230, 118, 0.12), var(--surface));
+  background: linear-gradient(135deg, rgba(0, 230, 118, 0.1), var(--surface));
 }
 .role-icon {
-  font-size: 1.6rem;
-  width: 46px;
-  height: 46px;
+  font-size: 1.55rem;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
   background: var(--surface-light);
   display: flex;
@@ -410,17 +465,17 @@ button:active {
 }
 .role-info strong {
   display: block;
-  font-size: 0.98rem;
+  font-size: 0.95rem;
   margin-bottom: 2px;
 }
 .role-info span {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--text-muted);
   font-weight: 400;
   line-height: 1.3;
 }
 
-/* Onglets du Salon Hôte */
+/* Onglets Salon Hôte */
 .lobby-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -433,7 +488,7 @@ button:active {
   background: transparent;
   color: var(--text-muted);
   padding: 11px 4px;
-  font-size: 0.78rem;
+  font-size: 0.77rem;
   border-bottom: 3px solid transparent;
   display: flex;
   align-items: center;
@@ -469,7 +524,6 @@ button:active {
   display: flex;
 }
 
-/* Barre fixe de lancement en bas du Salon Hôte */
 .lobby-footer {
   flex-shrink: 0;
   background: var(--surface);
@@ -489,7 +543,7 @@ button:active {
   text-overflow: ellipsis;
 }
 
-/* Code P2P & Appareils */
+/* Code & Appareils */
 .peer-status {
   font-size: 0.75rem;
   color: var(--amber);
@@ -653,34 +707,34 @@ button:active {
   background: rgba(0, 230, 118, 0.1);
 }
 .mode-option strong {
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 .mode-option small {
   color: var(--text-muted);
-  font-size: 0.76rem;
+  font-size: 0.74rem;
   margin-top: 3px;
   font-weight: 400;
   line-height: 1.3;
 }
 .mode-tip-box {
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: 10px;
   background: rgba(0, 176, 255, 0.08);
   border: 1px solid rgba(0, 176, 255, 0.25);
-  font-size: 0.8rem;
-  line-height: 1.45;
+  font-size: 0.79rem;
+  line-height: 1.4;
   color: #cbd5e1;
 }
 
-/* Boutons segmentés */
+/* Pills & Switches */
 .pill-btn {
-  min-height: 40px;
-  padding: 8px 4px;
+  min-height: 38px;
+  padding: 7px 4px;
   background: var(--surface-light);
   color: var(--text-muted);
   border: 1px solid var(--border);
   border-radius: 9px;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
 }
 .pill-btn.selected {
   background: var(--blue);
@@ -688,7 +742,6 @@ button:active {
   border-color: var(--blue);
 }
 
-/* Interrupteurs */
 .toggle-row {
   display: flex;
   align-items: center;
@@ -707,7 +760,7 @@ button:active {
 }
 .toggle-label small {
   color: var(--text-muted);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   line-height: 1.3;
 }
 
@@ -751,7 +804,7 @@ button:active {
   background: #051a0d;
 }
 
-/* Cartes Routines & Générateur ICS */
+/* Routines & Calibration Caméra */
 .routine-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -761,6 +814,10 @@ button:active {
   flex-direction: column;
   gap: 8px;
 }
+.routine-card.benchmark {
+  border-color: var(--amber);
+  background: linear-gradient(150deg, rgba(255, 214, 0, 0.08), var(--surface));
+}
 .routine-top {
   display: flex;
   justify-content: space-between;
@@ -768,11 +825,11 @@ button:active {
   gap: 8px;
 }
 .routine-title {
-  font-size: 0.96rem;
+  font-size: 0.94rem;
   font-weight: 800;
 }
 .routine-meta {
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   color: var(--blue);
   font-weight: 700;
 }
@@ -792,7 +849,7 @@ button:active {
   background: var(--surface-light);
   color: var(--text-muted);
   border: 1px solid var(--border);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
 }
 .day-btn.selected {
   background: var(--green);
@@ -800,7 +857,34 @@ button:active {
   border-color: var(--green);
 }
 
-/* Compte à rebours & Overlay Pause */
+.cal-meter-track {
+  position: relative;
+  width: 100%;
+  height: 22px;
+  background: #0f172a;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  overflow: hidden;
+}
+.cal-meter-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--blue);
+  transition: width 0.05s linear;
+}
+.cal-meter-fill.triggered {
+  background: var(--green);
+}
+.cal-threshold-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--amber);
+  left: 50%;
+}
+
+/* Compte à rebours & Pause */
 #view-countdown {
   align-items: center;
   justify-content: center;
@@ -904,40 +988,71 @@ button:active {
   color: #fff;
   padding: 6px 10px;
   border-radius: 99px;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 .target-hud-stats {
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: rgba(0, 0, 0, 0.7);
-  padding: 6px 11px;
+  gap: 7px;
+  background: rgba(0, 0, 0, 0.72);
+  padding: 6px 10px;
   border-radius: 99px;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
+}
+.speed-pill {
+  color: #c084fc;
+  font-size: 0.74rem;
 }
 .target-pause-btn {
   pointer-events: auto;
   background: rgba(30, 41, 59, 0.9);
   border: 1px solid var(--border);
   color: #fff;
-  min-width: 36px;
+  min-width: 34px;
   min-height: 34px;
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: 99px;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
 }
 .target-stop-btn {
   pointer-events: auto;
   background: rgba(255, 23, 68, 0.9);
   color: #fff;
-  min-width: 36px;
+  min-width: 34px;
   min-height: 34px;
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: 99px;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
+}
+
+/* Bandeau de consigne active (Radio DS, Bascule, Duel, Simon inversé) */
+.rule-banner {
+  background: rgba(15, 23, 42, 0.92);
+  border-bottom: 2px solid var(--amber);
+  color: var(--amber);
+  text-align: center;
+  padding: 8px 12px;
+  font-size: 0.88rem;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  z-index: 9;
+}
+#view-target.single-zone .rule-banner {
+  position: absolute;
+  top: calc(54px + env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  border-radius: 12px;
+  border: 2px solid var(--amber);
+  pointer-events: none;
+}
+.rule-banner.static {
+  border-radius: 10px;
+  border: 1px solid var(--amber);
 }
 
 .target-grid {
@@ -997,7 +1112,7 @@ button:active {
   border: none;
   border-radius: 0;
   background: #070a10;
-  font-size: 3.3rem;
+  font-size: 3.2rem;
 }
 .target-zone.state-green {
   background: var(--green) !important;
@@ -1013,6 +1128,11 @@ button:active {
   background: var(--blue) !important;
   border-color: var(--blue);
   color: #021826;
+}
+.target-zone.state-yellow {
+  background: var(--amber) !important;
+  border-color: var(--amber);
+  color: #1a1400;
 }
 .target-zone.state-simon-ready {
   background: #122036 !important;
@@ -1113,9 +1233,15 @@ button:active {
   color: #031524;
   border-color: var(--blue);
 }
+.dash-cell.lit-yellow {
+  background: var(--amber);
+  color: #1a1400;
+  border-color: var(--amber);
+}
 
-/* Résultats */
-.pb-banner {
+/* Résultats, Heatmap & Graphique */
+.pb-banner,
+.benchmark-banner {
   background: linear-gradient(
     135deg,
     rgba(255, 214, 0, 0.22),
@@ -1127,7 +1253,7 @@ button:active {
   padding: 10px;
   border-radius: 12px;
   font-weight: 800;
-  font-size: 0.85rem;
+  font-size: 0.88rem;
 }
 .results-grid {
   display: grid;
@@ -1176,6 +1302,37 @@ button:active {
   border-radius: 10px;
   font-size: 0.84rem;
 }
+
+.heatmap-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.heatmap-cell {
+  border-radius: 11px;
+  padding: 10px 8px;
+  text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.heatmap-cell strong {
+  font-size: 1.02rem;
+}
+.heatmap-cell small {
+  font-size: 0.72rem;
+  opacity: 0.9;
+}
+.trend-canvas {
+  width: 100%;
+  height: 155px;
+  background: #0f172a;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  display: block;
+}
+
 .res-actions {
   display: flex;
   flex-direction: column;
@@ -1188,7 +1345,7 @@ button:active {
   margin-top: 14px;
 }
 
-/* Modales plein écran sur GSM */
+/* Modales plein écran mobile */
 .modal {
   position: fixed;
   inset: 0;
@@ -1250,7 +1407,7 @@ button:active {
   flex-shrink: 0;
 }
 
-/* Onglets & Accordéons du Guide Mobile */
+/* Guide & Historique */
 .seg-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1283,22 +1440,22 @@ details.guide-acc summary {
   list-style: none;
   padding: 13px 14px;
   font-weight: 800;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
   cursor: pointer;
+  gap: 8px;
 }
 details.guide-acc summary::-webkit-details-marker {
   display: none;
 }
 .acc-body {
-  padding: 0 14px 14px;
+  padding: 10px 14px 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 10px;
   color: #cbd5e1;
 }
 .guide-card {
@@ -1381,4 +1538,131 @@ details.guide-acc summary::-webkit-details-marker {
   opacity: 0;
   pointer-events: none;
   top: -100px;
+}
+
+/* =========================================================
+   AJOUTS v7 : VERROUILLAGE PBKDF2, INTERVALS.ICU, ENVIE & IA
+   ========================================================= */
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.lock-card {
+  width: 100%;
+  max-width: 340px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 24px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lock-icon {
+  font-size: 2.4rem;
+}
+.lock-error {
+  font-size: 0.82rem;
+  color: var(--red);
+  font-weight: 700;
+  min-height: 18px;
+}
+.lock-attempts {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.hash-output {
+  font-family: monospace;
+  font-size: 0.75rem;
+  color: var(--green);
+}
+
+/* Bandeau Intervals.icu & Boutons inline dans la carte Coach */
+.icu-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #0f172a;
+  border: 1px solid var(--border);
+}
+.icu-pills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.icu-pill {
+  font-size: 0.74rem;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: var(--surface-light);
+  color: #cbd5e1;
+}
+.btn-inline {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  border-radius: 8px;
+  background: var(--surface-light);
+  color: var(--text);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.btn-inline.ai {
+  background: rgba(0, 176, 255, 0.16);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.ai-badge {
+  display: inline-block;
+  font-size: 0.65rem;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--blue);
+  color: #031524;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+
+/* Jauge Envie 1–5 */
+.desire-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.desire-pills {
+  display: flex;
+  gap: 5px;
+}
+.desire-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--surface-light);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+.desire-btn.selected {
+  background: var(--amber);
+  color: #1a1400;
+  border-color: var(--amber);
+}
+.coach-rec-diag {
+  font-size: 0.78rem;
+  color: var(--blue);
+  font-weight: 600;
+  line-height: 1.35;
 }

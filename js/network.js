@@ -14,6 +14,7 @@ import {
   handleLocalDeviceCommand,
   renderCountdownScreen,
   setPauseOverlay,
+  setRuleBanner,
   updateTargetClockHUD,
 } from "./target-ui.js";
 
@@ -28,6 +29,10 @@ const PEER_CONFIG = {
     ],
   },
 };
+
+/** @type {any} */
+let reconnectTimer = null;
+let guestKicked = false;
 
 /** @type {any} */
 const hooks = {
@@ -184,16 +189,33 @@ export function syncAllGuestsConfig() {
   AppState.guests.forEach((/** @type {any} */ g) => syncGuestConfig(g.id));
 }
 
-/** @param {string} code */
-export function connectAsGuest(code) {
-  cleanupPeer();
+/**
+ * Connexion Invité avec reconnexion automatique en cas de micro-coupure Wi-Fi / arrière-plan
+ * @param {string} code
+ * @param {boolean} [isRetry]
+ */
+export function connectAsGuest(code, isRetry = false) {
+  clearTimeout(reconnectTimer);
+  if (!isRetry) {
+    cleanupPeer();
+    guestKicked = false;
+  }
   AppState.role = "guest";
+  AppState.lastGuestCode = code;
+
   const statusEl = $("join-status");
-  statusEl.textContent = "Connexion en cours...";
+  if (!isRetry) statusEl.textContent = "Connexion en cours...";
 
   if (!PeerCtor) {
     statusEl.textContent = "Connexion internet requise pour PeerJS.";
     return;
+  }
+
+  if (AppState.peer) {
+    try {
+      AppState.peer.destroy();
+    } catch (_) {}
+    AppState.peer = null;
   }
 
   const peer = new PeerCtor(PEER_CONFIG);
@@ -205,14 +227,20 @@ export function connectAsGuest(code) {
 
     const timeout = setTimeout(() => {
       if (!conn.open) {
-        statusEl.textContent =
-          "Impossible de joindre cette session. Vérifiez le code.";
+        if (isRetry && AppState.role === "guest" && !guestKicked) {
+          scheduleGuestReconnect(code);
+        } else {
+          statusEl.textContent =
+            "Impossible de joindre cette session. Vérifiez le code.";
+        }
       }
-    }, 7000);
+    }, 6500);
 
     conn.on("open", () => {
       clearTimeout(timeout);
       statusEl.textContent = "";
+      $("guest-wait-status").textContent = "● Connecté à l'Hôte";
+      $("guest-wait-status").style.color = "var(--green)";
       WakeLockManager.acquire();
     });
 
@@ -220,21 +248,38 @@ export function connectAsGuest(code) {
 
     conn.on("close", () => {
       setPauseOverlay(false, false);
-      ContactlessSensor.disable();
-      WakeLockManager.release();
-      if (AppState.role === "guest") {
-        showToast("Déconnecté de l'Hôte");
-        showView("view-home");
+      setRuleBanner("");
+      if (AppState.role === "guest" && !guestKicked && AppState.lastGuestCode) {
+        $("guest-wait-status").textContent = "⟳ Reconnexion auto...";
+        $("guest-wait-status").style.color = "var(--amber)";
+        showView("view-guest-wait");
+        scheduleGuestReconnect(AppState.lastGuestCode);
       }
     });
   });
 
   peer.on("error", () => {
-    statusEl.textContent = "Erreur réseau ou code introuvable.";
+    if (isRetry && AppState.role === "guest" && !guestKicked) {
+      scheduleGuestReconnect(code);
+    } else {
+      statusEl.textContent = "Erreur réseau ou code introuvable.";
+    }
   });
 }
 
+/** @param {string} code */
+function scheduleGuestReconnect(code) {
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(() => {
+    if (AppState.role === "guest" && !guestKicked) {
+      connectAsGuest(code, true);
+    }
+  }, 2500);
+}
+
 export function cleanupPeer() {
+  clearTimeout(reconnectTimer);
+  guestKicked = true;
   if (AppState.hostConn) {
     try {
       AppState.hostConn.close();
@@ -318,8 +363,10 @@ async function handleGuestMessage(msg) {
       break;
 
     case "KICKED":
+      guestKicked = true;
       AppState.role = null;
       setPauseOverlay(false, false);
+      setRuleBanner("");
       ContactlessSensor.disable();
       WakeLockManager.release();
       showToast("Retiré de la session par l'Hôte");
@@ -353,6 +400,7 @@ async function handleGuestMessage(msg) {
 
     case "REST":
       setPauseOverlay(false, false);
+      setRuleBanner("");
       ContactlessSensor.disarm();
       showView("view-countdown");
       renderCountdownScreen(
@@ -367,7 +415,13 @@ async function handleGuestMessage(msg) {
       setPauseOverlay(false, false);
       buildLocalTargetGrid(msg.zones || 1);
       $("target-hud-label").textContent = msg.name || AppState.guestName;
+      setRuleBanner(msg.banner || "");
       showView("view-target");
+      break;
+
+    case "RULE_BANNER":
+      setRuleBanner(msg.text || "");
+      if (msg.sound === "switch") AudioEngine.ruleSwitch();
       break;
 
     case "PAUSED":
@@ -381,7 +435,13 @@ async function handleGuestMessage(msg) {
       break;
 
     case "CLOCK":
-      updateTargetClockHUD(msg.timeStr, msg.setInfo || "");
+      updateTargetClockHUD(
+        msg.timeStr,
+        msg.setInfo || "",
+        undefined,
+        undefined,
+        msg.speedStr || "",
+      );
       break;
 
     case "LIGHT":
@@ -394,12 +454,14 @@ async function handleGuestMessage(msg) {
 
     case "END":
       setPauseOverlay(false, false);
+      setRuleBanner("");
       ContactlessSensor.disarm();
       hooks.onGuestEnd(msg.stats);
       break;
 
     case "LOBBY":
       setPauseOverlay(false, false);
+      setRuleBanner("");
       ContactlessSensor.disarm();
       showView("view-guest-wait");
       break;

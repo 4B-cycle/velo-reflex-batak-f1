@@ -1,9 +1,12 @@
-const HISTORY_KEY = "veloreflex_history_v3";
-const ROUTINES_KEY = "veloreflex_custom_routines_v1";
-const MAX_HISTORY = 20;
+import { MODE_META } from "./state.js";
+
+const HISTORY_KEY = "veloreflex_history_v4";
+const ROUTINES_KEY = "veloreflex_custom_routines_v2";
+const WEEKLY_GOAL_KEY = "veloreflex_weekly_goal_v1";
+const MAX_HISTORY = 25;
 
 /**
- * Calcule les stats globales, dérive cognitive et temps par appareil
+ * Calcule moyennes, dérive cognitive, stats par appareil et Heatmap par zone
  * @param {any[]} eventsLog
  * @param {number[]} reactionTimes
  */
@@ -28,23 +31,90 @@ export function computeAnalytics(eventsLog, reactionTimes) {
   }
 
   /** @type {Record<string, { name: string, sum: number, count: number }>} */
-  const map = {};
+  const devMap = {};
+  /** @type {Record<string, { key: string, label: string, zone: number, sum: number, hits: number, misses: number, errors: number }>} */
+  const zoneMap = {};
+
   eventsLog.forEach((ev) => {
+    const zKey = `${ev.deviceId}:${ev.zone}`;
+    if (!zoneMap[zKey]) {
+      zoneMap[zKey] = {
+        key: zKey,
+        label: ev.deviceName,
+        zone: ev.zone + 1,
+        sum: 0,
+        hits: 0,
+        misses: 0,
+        errors: 0,
+      };
+    }
+
     if (ev.action === "hit" && ev.reactionMs > 0) {
-      if (!map[ev.deviceId])
-        map[ev.deviceId] = { name: ev.deviceName, sum: 0, count: 0 };
-      map[ev.deviceId].sum += ev.reactionMs;
-      map[ev.deviceId].count += 1;
+      if (!devMap[ev.deviceId])
+        devMap[ev.deviceId] = { name: ev.deviceName, sum: 0, count: 0 };
+      devMap[ev.deviceId].sum += ev.reactionMs;
+      devMap[ev.deviceId].count += 1;
+      zoneMap[zKey].sum += ev.reactionMs;
+      zoneMap[zKey].hits += 1;
+    } else if (ev.action === "miss") {
+      zoneMap[zKey].misses += 1;
+    } else if (ev.action === "error") {
+      zoneMap[zKey].errors += 1;
     }
   });
 
-  const perDevice = Object.values(map).map((d) => ({
+  const perDevice = Object.values(devMap).map((d) => ({
     name: d.name,
     avgMs: Math.round(d.sum / d.count),
     hits: d.count,
   }));
 
-  return { avgRt, bestRt, drift, perDevice };
+  const perZone = Object.values(zoneMap)
+    .map((z) => ({
+      ...z,
+      avgMs: z.hits > 0 ? Math.round(z.sum / z.hits) : 0,
+    }))
+    .sort((a, b) => a.zone - b.zone);
+
+  return { avgRt, bestRt, drift, perDevice, perZone };
+}
+
+/**
+ * Score Cognitif / 100 pour le Test Étalon 3 min (Benchmark)
+ * @param {number} validHits
+ * @param {number} avgRt
+ * @param {number} errors
+ * @param {number} missed
+ */
+export function computeBenchmarkScore(validHits, avgRt, errors, missed) {
+  if (validHits === 0 || avgRt === 0) return 0;
+  const speedScore = Math.max(0, Math.min(50, ((750 - avgRt) / 450) * 50));
+  const totalAttempts = validHits + errors + missed;
+  const accuracy = totalAttempts > 0 ? validHits / totalAttempts : 0;
+  const accScore = accuracy * 35;
+  const volScore = Math.min(15, (validHits / 110) * 15);
+  return Math.max(
+    1,
+    Math.min(100, Math.round(speedScore + accScore + volScore)),
+  );
+}
+
+/** @returns {number} */
+export function getWeeklyGoal() {
+  try {
+    const v = parseInt(localStorage.getItem(WEEKLY_GOAL_KEY) || "4", 10);
+    if (v >= 2 && v <= 6) return v;
+  } catch (_) {}
+  return 4;
+}
+
+/** @param {number} goal */
+export function setWeeklyGoal(goal) {
+  const clamped = Math.max(2, Math.min(6, goal));
+  try {
+    localStorage.setItem(WEEKLY_GOAL_KEY, String(clamped));
+  } catch (_) {}
+  return clamped;
 }
 
 /** @returns {any[]} */
@@ -58,10 +128,29 @@ export function loadHistory() {
 }
 
 /**
+ * Compacte les événements pour permettre l'export CSV groupé sur les 25 dernières séances
+ * @param {any[]} eventsLog
+ */
+function compactEvents(eventsLog) {
+  return eventsLog
+    .slice(0, 600)
+    .map((e) => [
+      e.tSec,
+      e.set,
+      e.deviceName,
+      e.zone + 1,
+      e.color || "",
+      e.action,
+      e.reactionMs || 0,
+    ]);
+}
+
+/**
  * @param {any} summary
+ * @param {any[]} eventsLog
  * @returns {{ isPB: boolean, sessionId: string }}
  */
-export function saveSessionToHistory(summary) {
+export function saveSessionToHistory(summary, eventsLog) {
   const history = loadHistory();
   const sameMode = history.filter((h) => h.mode === summary.mode);
   const prevBestScore =
@@ -75,6 +164,7 @@ export function saveSessionToHistory(summary) {
     context: summary.context || "",
     rpe: summary.rpe || 0,
     dateIso: new Date().toISOString(),
+    ev: compactEvents(eventsLog),
   };
 
   history.unshift(entry);
@@ -82,13 +172,18 @@ export function saveSessionToHistory(summary) {
 
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-  } catch (_) {}
+  } catch (_) {
+    // Si quota atteint, on retire les événements détaillés des sessions les plus anciennes
+    for (let i = history.length - 1; i >= 5; i--) delete history[i].ev;
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+    } catch (_) {}
+  }
 
   return { isPB, sessionId };
 }
 
 /**
- * Met à jour le Contexte et la fatigue RPE de la dernière série enregistrée
  * @param {string} sessionId
  * @param {{ context?: string, rpe?: number }} meta
  */
@@ -103,35 +198,48 @@ export function updateSessionMeta(sessionId, meta) {
   } catch (_) {}
 }
 
-/**
- * Calcule le suivi de la semaine en cours (Lundi → Dimanche)
- */
 export function getWeeklySummary() {
   const history = loadHistory();
+  const weeklyGoal = getWeeklyGoal();
   const now = new Date();
-  const dayOfWeek = (now.getDay() + 6) % 7; // 0 = Lundi ... 6 = Dimanche
+  const dayOfWeek = (now.getDay() + 6) % 7;
   const monday = new Date(now);
   monday.setHours(0, 0, 0, 0);
   monday.setDate(now.getDate() - dayOfWeek);
 
   const daysDone = [false, false, false, false, false, false, false];
   let sessionsCount = 0;
+  let heavyCount = 0;
 
   history.forEach((h) => {
     const d = new Date(h.dateIso);
     if (d >= monday) {
       const idx = (d.getDay() + 6) % 7;
       daysDone[idx] = true;
-      sessionsCount += 1;
+      if (h.mode !== "warmup") sessionsCount += 1;
+      const meta = MODE_META[h.mode];
+      if (
+        (meta && meta.heavy) ||
+        h.mode === "routine" ||
+        parseFloat(h.duration || "0") >= 500
+      ) {
+        heavyCount += 1;
+      }
     }
   });
 
-  const activeDays = daysDone.filter(Boolean).length;
-  return { daysDone, todayIdx: dayOfWeek, sessionsCount, activeDays };
+  return {
+    daysDone,
+    todayIdx: dayOfWeek,
+    sessionsCount,
+    heavyCount,
+    activeDays: daysDone.filter(Boolean).length,
+    weeklyGoal,
+  };
 }
 
 /**
- * Exporte le journal touche par touche en CSV (avec contexte & RPE)
+ * Exporte la dernière séance en CSV
  * @param {any} sessionData
  */
 export function exportSessionCSV(sessionData) {
@@ -143,6 +251,11 @@ export function exportSessionCSV(sessionData) {
     return;
 
   const headers = [
+    "date",
+    "mode",
+    "niveau",
+    "contexte",
+    "rpe",
     "timestamp_s",
     "serie",
     "appareil",
@@ -150,14 +263,19 @@ export function exportSessionCSV(sessionData) {
     "couleur",
     "action",
     "reaction_ms",
-    "contexte",
-    "rpe",
   ];
+  const dt = new Date().toISOString().slice(0, 16).replace("T", " ");
   const ctx = String(sessionData.context || "").replace(/"/g, '""');
   const rpe = sessionData.rpe || "";
+  const lvl = sessionData.level || 2;
 
   const rows = sessionData.eventsLog.map((/** @type {any} */ e) =>
     [
+      `"${dt}"`,
+      sessionData.mode,
+      lvl,
+      `"${ctx}"`,
+      rpe,
       e.tSec,
       e.set,
       `"${String(e.deviceName).replace(/"/g, '""')}"`,
@@ -165,21 +283,119 @@ export function exportSessionCSV(sessionData) {
       e.color || "",
       e.action,
       e.reactionMs || "",
-      `"${ctx}"`,
-      rpe,
     ].join(","),
   );
 
-  const csv = [headers.join(","), ...rows].join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
+  triggerCSVDownload(
+    [headers.join(","), ...rows].join("\n"),
+    `veloreflex_${sessionData.mode}_${dateStamp()}.csv`,
+  );
+}
 
+/**
+ * Exporte les X dernières séances (5, 10 ou toutes) dans un seul CSV consolidé
+ * @param {number} limit (0 = toutes)
+ */
+export function exportMultiSessionsCSV(limit) {
+  const history = loadHistory();
+  const subset = limit > 0 ? history.slice(0, limit) : history;
+  if (subset.length === 0) return 0;
+
+  const headers = [
+    "session_id",
+    "date",
+    "mode",
+    "mode_nom",
+    "niveau",
+    "score",
+    "contexte",
+    "rpe",
+    "timestamp_s",
+    "serie",
+    "appareil",
+    "case",
+    "couleur",
+    "action",
+    "reaction_ms",
+  ];
+  /** @type {string[]} */
+  const rows = [];
+
+  subset.forEach((h) => {
+    const dt = (h.dateIso || "").slice(0, 16).replace("T", " ");
+    const ctx = String(h.context || "").replace(/"/g, '""');
+    const mName = String(h.modeName || h.mode).replace(/"/g, '""');
+    const lvl = h.level || 2;
+
+    if (Array.isArray(h.ev) && h.ev.length > 0) {
+      h.ev.forEach((/** @type {any[]} */ row) => {
+        rows.push(
+          [
+            h.id || "",
+            `"${dt}"`,
+            h.mode,
+            `"${mName}"`,
+            lvl,
+            h.score,
+            `"${ctx}"`,
+            h.rpe || "",
+            row[0],
+            row[1],
+            `"${String(row[2]).replace(/"/g, '""')}"`,
+            row[3],
+            row[4],
+            row[5],
+            row[6] || "",
+          ].join(","),
+        );
+      });
+    } else {
+      // Fallback résumé si séance sans événements détaillés
+      rows.push(
+        [
+          h.id || "",
+          `"${dt}"`,
+          h.mode,
+          `"${mName}"`,
+          lvl,
+          h.score,
+          `"${ctx}"`,
+          h.rpe || "",
+          h.duration || "",
+          1,
+          '"Resume"',
+          0,
+          "",
+          "summary",
+          h.avgRt || "",
+        ].join(","),
+      );
+    }
+  });
+
+  const tag = limit > 0 ? `${subset.length}seances` : "complet";
+  triggerCSVDownload(
+    [headers.join(","), ...rows].join("\n"),
+    `veloreflex_multi_${tag}_${dateStamp()}.csv`,
+  );
+  return subset.length;
+}
+
+function dateStamp() {
   const now = new Date();
-  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}h${String(now.getMinutes()).padStart(2, "0")}`;
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}_${String(now.getHours()).padStart(2, "0")}h${String(now.getMinutes()).padStart(2, "0")}`;
+}
 
+/**
+ * @param {string} content
+ * @param {string} filename
+ */
+function triggerCSVDownload(content, filename) {
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `veloreflex_${sessionData.mode}_${stamp}.csv`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -187,7 +403,7 @@ export function exportSessionCSV(sessionData) {
 }
 
 /* =========================================================================
-   ROUTINES PERSONNALISÉES & GÉNÉRATEUR RAPPEL AGENDA (.ICS)
+   ROUTINES PERSONNALISÉES & GÉNÉRATEUR AGENDA .ICS
    ========================================================================= */
 /** @returns {any[]} */
 export function loadCustomRoutines() {
@@ -217,9 +433,8 @@ export function deleteCustomRoutine(id) {
 }
 
 /**
- * Génère et télécharge un rappel récurrent .ics (Google Calendar / Apple Calendrier)
- * @param {string[]} byDays ex: ['TU', 'TH']
- * @param {string} timeHHMM ex: '18:30'
+ * @param {string[]} byDays
+ * @param {string} timeHHMM
  * @param {string} title
  */
 export function downloadCalendarICS(byDays, timeHHMM, title) {
@@ -230,7 +445,6 @@ export function downloadCalendarICS(byDays, timeHHMM, title) {
   const start = new Date();
   start.setHours(hh, mm, 0, 0);
   if (start < new Date()) start.setDate(start.getDate() + 1);
-
   const end = new Date(start.getTime() + 20 * 60000);
 
   /** @param {Date} d */

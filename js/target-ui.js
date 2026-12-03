@@ -10,7 +10,7 @@ export function setHitHandler(cb) {
 }
 
 /**
- * Construit la grille de 1, 2, 4 ou 6 cases sur l'écran cible
+ * Construit dynamiquement la grille de 1, 2, 4 ou 6 cases sur l'écran cible
  * @param {number} zonesCount
  */
 export function buildLocalTargetGrid(zonesCount) {
@@ -43,13 +43,32 @@ export function buildLocalTargetGrid(zonesCount) {
       stimId: 0,
       litAt: 0,
       color: null,
+      tapsLeft: 1,
       flashTimer: null,
     });
   }
 }
 
 /**
- * Affiche/masque l'écran de pause sur Hôte ou Invité
+ * Affiche ou masque le bandeau de règle active (Radio DS, Bascule, Vision Périph N3, Duel...)
+ * @param {string} text
+ */
+export function setRuleBanner(text) {
+  const b1 = $("target-rule-banner");
+  const b2 = $("dash-rule-banner");
+  [b1, b2].forEach((el) => {
+    if (!el) return;
+    if (text) {
+      el.textContent = text;
+      el.classList.remove("hidden");
+    } else {
+      el.textContent = "";
+      el.classList.add("hidden");
+    }
+  });
+}
+
+/**
  * @param {boolean} show
  * @param {boolean} isHost
  */
@@ -62,13 +81,20 @@ export function setPauseOverlay(show, isHost) {
 }
 
 /**
- * Met à jour le décompte du temps synchronisé sur CHAQUE appareil
+ * Met à jour le décompte du temps synchronisé + badge Auto-Scale sur CHAQUE appareil
  * @param {string} timeStr
  * @param {string} [setInfo]
  * @param {number} [score]
  * @param {number} [errors]
+ * @param {string} [speedStr]
  */
-export function updateTargetClockHUD(timeStr, setInfo = "", score, errors) {
+export function updateTargetClockHUD(
+  timeStr,
+  setInfo = "",
+  score,
+  errors,
+  speedStr = "",
+) {
   $("target-timer").textContent = timeStr;
 
   const setEl = $("target-set-badge");
@@ -77,6 +103,14 @@ export function updateTargetClockHUD(timeStr, setInfo = "", score, errors) {
     setEl.classList.remove("hidden");
   } else {
     setEl.classList.add("hidden");
+  }
+
+  const spdEl = $("target-speed-badge");
+  if (speedStr) {
+    spdEl.textContent = speedStr;
+    spdEl.classList.remove("hidden");
+  } else {
+    spdEl.classList.add("hidden");
   }
 
   if (typeof score === "number") {
@@ -123,6 +157,7 @@ export function handleLocalDeviceCommand(msg) {
       z.stimId = msg.stimId;
       z.color = msg.color;
       z.interactive = !!msg.interactive;
+      z.tapsLeft = msg.taps || 1;
       z.litAt = performance.now();
 
       const single = AppState.localZones.length === 1;
@@ -131,11 +166,15 @@ export function handleLocalDeviceCommand(msg) {
           ? single
             ? "STOP !"
             : "✕"
-          : single
-            ? msg.color === "blue"
-              ? "BLEU !"
-              : "GO !"
-            : String(idx + 1);
+          : msg.color === "yellow"
+            ? single
+              ? "PIÈGE !"
+              : "!"
+            : single
+              ? msg.color === "blue"
+                ? "BLEU !"
+                : "GO !"
+              : String(idx + 1);
 
       setZoneVisual(
         idx,
@@ -158,12 +197,14 @@ export function handleLocalDeviceCommand(msg) {
     } else if (msg.type === "OFF") {
       z.interactive = false;
       z.color = null;
+      z.tapsLeft = 1;
       if (AppState.localZones.length === 1) ContactlessSensor.disarm();
       setZoneVisual(idx, "idle", msg.label);
     } else if (msg.type === "SIMON_INPUT" || msg.type === "MIRROR_INPUT") {
       z.stimId = msg.stimId;
       z.color = msg.type === "SIMON_INPUT" ? "simon" : "mirror";
       z.interactive = true;
+      z.tapsLeft = 1;
       z.litAt = performance.now();
       const defaultLbl =
         AppState.localZones.length === 1
@@ -192,6 +233,7 @@ export function handleLocalDeviceCommand(msg) {
           z.stimId = msg.rearmStimId;
           z.color = "simon";
           z.interactive = true;
+          z.tapsLeft = 1;
           z.litAt = performance.now();
           setZoneVisual(
             idx,
@@ -214,11 +256,20 @@ export function triggerLocalZoneHit(zoneIdx) {
   const z = AppState.localZones[zoneIdx];
   if (!z || !z.interactive) return;
 
+  // Gestion du double-tap (ex: Batak N3 bleu = 2×)
+  if (z.tapsLeft > 1) {
+    z.tapsLeft -= 1;
+    AudioEngine.hitBlue();
+    triggerVibrate(20);
+    z.el.textContent = "1× !";
+    return;
+  }
+
   const reactionMs = Math.max(40, Math.round(performance.now() - z.litAt));
   z.interactive = false;
   if (AppState.localZones.length === 1) ContactlessSensor.disarm();
 
-  if (z.color === "red") {
+  if (z.color === "red" || z.color === "yellow") {
     AudioEngine.error();
     triggerVibrate([60, 40, 60]);
   } else if (z.color === "blue") {
