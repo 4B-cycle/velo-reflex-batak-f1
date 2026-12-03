@@ -26,12 +26,13 @@ input,
 select {
   user-select: text;
   -webkit-user-select: text;
-  font-size: 16px;
+  font-size: 16px; /* Empêche le zoom auto iOS */
 }
 
 html,
 body {
   width: 100%;
+  max-width: 100vw;
   height: 100%;
   height: 100dvh;
   background-color: var(--bg);
@@ -43,12 +44,14 @@ body {
   touch-action: manipulation;
 }
 
-/* Utilitaires & Grilles Mobile */
+/* =========================================================
+   UTILITAIRES & GRILLES
+   ========================================================= */
 .hidden {
   display: none !important;
 }
 .flex-1 {
-  flex: 1;
+  flex: 1 0 auto;
 }
 .no-margin {
   margin: 0 !important;
@@ -79,7 +82,7 @@ body {
   line-height: 1.45;
 }
 .badge-muted {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--text-muted);
   font-weight: 700;
   white-space: nowrap;
@@ -104,6 +107,7 @@ body {
   display: flex;
   gap: 6px;
   align-items: center;
+  flex-shrink: 0;
 }
 .row-between {
   display: flex;
@@ -141,31 +145,34 @@ body {
 
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .pill-grid-3 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
 }
 .pill-grid-4 {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
 }
 .pill-grid-5 {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 6px;
 }
 
-/* Vues */
+/* =========================================================
+   STRUCTURE DES VUES & SCROLL FIABLE SUR GSM
+   ========================================================= */
 .view {
   display: none;
   width: 100%;
   height: 100dvh;
   flex-direction: column;
+  overflow: hidden;
   padding-top: env(safe-area-inset-top);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
@@ -175,20 +182,32 @@ body {
 }
 
 .scroll-container {
-  flex: 1;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   padding: 14px;
-  padding-bottom: max(20px, env(safe-area-inset-bottom));
+  padding-bottom: max(32px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-width: 640px;
-  width: 100%;
-  margin: 0 auto;
 }
-.centered-container {
-  justify-content: center;
+
+/* Empêche TOUT écrasement des cartes dans les zones scrollables */
+.scroll-container > *,
+.modal-body > *,
+.tab-panel > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.centered-container > * {
+  margin-top: auto;
+  margin-bottom: auto;
 }
 
 /* En-têtes */
@@ -196,6 +215,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 10px 12px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -203,8 +223,11 @@ body {
   flex-shrink: 0;
 }
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-weight: 800;
-  font-size: 1.08rem;
+  font-size: 1.05rem;
   letter-spacing: 0.3px;
   white-space: nowrap;
 }
@@ -226,57 +249,16 @@ h2 {
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 14px;
+  width: 100%;
 }
 .wait-card {
   width: 100%;
   padding: 26px 16px;
 }
 
-/* Coach du jour & Verdict */
-.coach-card {
-  border-color: rgba(0, 230, 118, 0.45);
-  background: linear-gradient(
-    160deg,
-    rgba(0, 230, 118, 0.08),
-    var(--surface) 60%
-  );
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.coach-rec-box {
-  background: #0f172a;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.coach-rec-title {
-  font-size: 0.96rem;
-  font-weight: 800;
-  color: var(--green);
-}
-.coach-rec-why {
-  font-size: 0.8rem;
-  color: #cbd5e1;
-  line-height: 1.4;
-}
-.coach-verdict-card {
-  border-color: rgba(0, 176, 255, 0.45);
-  background: linear-gradient(145deg, rgba(0, 176, 255, 0.1), var(--surface));
-  font-size: 0.85rem;
-  line-height: 1.45;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.coach-verdict-card strong {
-  color: var(--blue);
-}
-
-/* Champs formulaires */
+/* =========================================================
+   CHAMPS & BOUTONS
+   ========================================================= */
 .field-label {
   display: block;
   font-size: 0.78rem;
@@ -287,6 +269,7 @@ h2 {
 .text-input,
 .select-input {
   width: 100%;
+  max-width: 100%;
   min-height: 44px;
   padding: 10px 12px;
   border-radius: 10px;
@@ -296,13 +279,21 @@ h2 {
   font-family: inherit;
   outline: none;
 }
+.text-input:focus,
+.select-input:focus {
+  border-color: var(--blue);
+}
 .range-input {
   width: 100%;
   accent-color: var(--green);
   height: 28px;
 }
+.hash-output {
+  font-family: monospace;
+  font-size: 0.75rem;
+  color: var(--green);
+}
 
-/* Boutons */
 button {
   font-family: inherit;
   border: none;
@@ -311,6 +302,8 @@ button {
   cursor: pointer;
   transition: transform 0.08s ease;
   touch-action: manipulation;
+  min-width: 0;
+  max-width: 100%;
 }
 button:active {
   transform: scale(0.97);
@@ -333,7 +326,7 @@ button:disabled {
   border: 1px solid var(--border);
   min-height: 42px;
   padding: 10px 12px;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   width: 100%;
 }
 .btn-danger {
@@ -369,7 +362,153 @@ button:disabled {
   border-color: rgba(255, 23, 68, 0.45);
 }
 
-/* Widget Hebdo */
+.pill-btn {
+  min-height: 38px;
+  padding: 7px 4px;
+  background: var(--surface-light);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 0.76rem;
+  line-height: 1.15;
+  white-space: normal;
+  word-break: break-word;
+}
+.pill-btn.selected {
+  background: var(--blue);
+  color: #031524;
+  border-color: var(--blue);
+}
+
+/* =========================================================
+   COACH DU JOUR, INTERVALS.ICU, ENVIE & SUIVI HEBDO
+   ========================================================= */
+.coach-card {
+  border-color: rgba(0, 230, 118, 0.45);
+  background: linear-gradient(
+    160deg,
+    rgba(0, 230, 118, 0.08),
+    var(--surface) 60%
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.coach-rec-box {
+  background: #0f172a;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.coach-rec-title {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--green);
+}
+.coach-rec-diag {
+  font-size: 0.79rem;
+  color: var(--blue);
+  font-weight: 600;
+  line-height: 1.35;
+}
+.coach-rec-why {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+.coach-verdict-card {
+  border-color: rgba(0, 176, 255, 0.45);
+  background: linear-gradient(145deg, rgba(0, 176, 255, 0.1), var(--surface));
+  font-size: 0.85rem;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.coach-verdict-card strong {
+  color: var(--blue);
+}
+
+.icu-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: #0f172a;
+  border: 1px solid var(--border);
+}
+.icu-pills-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+}
+.icu-pill {
+  font-size: 0.73rem;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: var(--surface-light);
+  color: #cbd5e1;
+}
+
+.btn-inline {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  border-radius: 8px;
+  background: var(--surface-light);
+  color: var(--text);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.btn-inline.ai {
+  background: rgba(0, 176, 255, 0.16);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.ai-badge {
+  display: inline-block;
+  font-size: 0.65rem;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--blue);
+  color: #031524;
+  vertical-align: middle;
+  margin-left: 4px;
+}
+
+.desire-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.desire-pills {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+.desire-btn {
+  height: 36px;
+  border-radius: 9px;
+  background: var(--surface-light);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+.desire-btn.selected {
+  background: var(--amber);
+  color: #1a1400;
+  border-color: var(--amber);
+}
+
 .weekly-card {
   display: flex;
   flex-direction: column;
@@ -377,8 +516,8 @@ button:disabled {
 }
 .weekly-dots {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
 }
 .week-day {
   display: flex;
@@ -426,8 +565,8 @@ button:disabled {
   gap: 6px;
 }
 .goal-step-btn {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border-radius: 7px;
   background: var(--surface-light);
   color: var(--text);
@@ -453,7 +592,7 @@ button:disabled {
   background: linear-gradient(135deg, rgba(0, 230, 118, 0.1), var(--surface));
 }
 .role-icon {
-  font-size: 1.55rem;
+  font-size: 1.5rem;
   width: 44px;
   height: 44px;
   border-radius: 12px;
@@ -463,22 +602,29 @@ button:disabled {
   justify-content: center;
   flex-shrink: 0;
 }
+.role-info {
+  min-width: 0;
+  flex: 1;
+}
 .role-info strong {
   display: block;
-  font-size: 0.95rem;
+  font-size: 0.94rem;
   margin-bottom: 2px;
 }
 .role-info span {
+  display: block;
   font-size: 0.78rem;
   color: var(--text-muted);
   font-weight: 400;
   line-height: 1.3;
 }
 
-/* Onglets Salon Hôte */
+/* =========================================================
+   SALON HÔTE (ONGLETS + APPAREILS + MODES + OPTIONS)
+   ========================================================= */
 .lobby-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -487,13 +633,14 @@ button:disabled {
   border-radius: 0;
   background: transparent;
   color: var(--text-muted);
-  padding: 11px 4px;
-  font-size: 0.77rem;
+  padding: 11px 2px;
+  font-size: 0.73rem;
   border-bottom: 3px solid transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
+  white-space: nowrap;
 }
 .lobby-tab.active {
   color: var(--green);
@@ -503,8 +650,8 @@ button:disabled {
 .tab-badge {
   background: var(--surface-light);
   color: var(--text);
-  font-size: 0.7rem;
-  padding: 1px 6px;
+  font-size: 0.68rem;
+  padding: 1px 5px;
   border-radius: 99px;
 }
 .lobby-tab.active .tab-badge {
@@ -512,13 +659,11 @@ button:disabled {
   color: #051a0d;
 }
 
-.lobby-body {
-  padding-bottom: 16px;
-}
 .tab-panel {
   display: none;
   flex-direction: column;
   gap: 12px;
+  width: 100%;
 }
 .tab-panel.active {
   display: flex;
@@ -543,22 +688,24 @@ button:disabled {
   text-overflow: ellipsis;
 }
 
-/* Code & Appareils */
+/* Code P2P & Appareils */
 .peer-status {
   font-size: 0.75rem;
   color: var(--amber);
 }
 .session-code-box {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   background: #0f172a;
   border: 1px dashed var(--green);
   border-radius: 12px;
   padding: 10px 12px;
 }
 .session-code-digits {
-  font-size: 1.8rem;
+  font-size: 1.7rem;
   font-weight: 900;
   letter-spacing: 5px;
   color: var(--green);
@@ -570,7 +717,7 @@ button:disabled {
   border: 2px solid var(--border);
   border-radius: 14px;
   color: var(--text);
-  font-size: 2.1rem;
+  font-size: 2rem;
   font-weight: 800;
   letter-spacing: 10px;
   text-align: center;
@@ -593,7 +740,7 @@ button:disabled {
   text-transform: uppercase;
 }
 .guest-badge-num {
-  font-size: 2.5rem;
+  font-size: 2.4rem;
   font-weight: 900;
   margin: 10px 0;
 }
@@ -632,6 +779,7 @@ button:disabled {
 }
 .device-row-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -640,12 +788,12 @@ button:disabled {
   font-weight: 900;
   color: var(--blue);
   background: rgba(0, 176, 255, 0.14);
-  padding: 3px 7px;
+  padding: 4px 7px;
   border-radius: 6px;
   flex-shrink: 0;
 }
 .device-name-input {
-  flex: 1;
+  flex: 1 1 150px;
   min-width: 0;
   min-height: 36px;
   background: #0f172a;
@@ -658,16 +806,18 @@ button:disabled {
 }
 .device-zones-row {
   display: grid;
-  grid-template-columns: auto repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
   gap: 6px;
 }
 .device-zones-label {
-  font-size: 0.74rem;
+  grid-column: 1 / -1;
+  font-size: 0.73rem;
   color: var(--text-muted);
+  margin-bottom: -2px;
 }
 .zone-mini-btn {
-  min-height: 34px;
+  min-height: 36px;
   padding: 4px;
   border-radius: 7px;
   background: var(--surface);
@@ -726,27 +876,13 @@ button:disabled {
   color: #cbd5e1;
 }
 
-/* Pills & Switches */
-.pill-btn {
-  min-height: 38px;
-  padding: 7px 4px;
-  background: var(--surface-light);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  font-size: 0.76rem;
-}
-.pill-btn.selected {
-  background: var(--blue);
-  color: #031524;
-  border-color: var(--blue);
-}
-
+/* Interrupteurs */
 .toggle-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px 10px;
   padding: 10px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
@@ -754,11 +890,16 @@ button:disabled {
   border-bottom: none;
   padding-bottom: 0;
 }
+.toggle-label {
+  flex: 1 1 170px;
+  min-width: 0;
+}
 .toggle-label strong {
   display: block;
   font-size: 0.86rem;
 }
 .toggle-label small {
+  display: block;
   color: var(--text-muted);
   font-size: 0.73rem;
   line-height: 1.3;
@@ -840,16 +981,17 @@ button:disabled {
 }
 .day-picker {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 5px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
 }
 .day-btn {
   min-height: 38px;
+  padding: 0 2px;
   border-radius: 8px;
   background: var(--surface-light);
   color: var(--text-muted);
   border: 1px solid var(--border);
-  font-size: 0.75rem;
+  font-size: 0.7rem;
 }
 .day-btn.selected {
   background: var(--green);
@@ -884,7 +1026,9 @@ button:disabled {
   left: 50%;
 }
 
-/* Compte à rebours & Pause */
+/* =========================================================
+   COMPTE À REBOURS, PAUSE & VERROUILLAGE
+   ========================================================= */
 #view-countdown {
   align-items: center;
   justify-content: center;
@@ -952,7 +1096,45 @@ button:disabled {
   color: var(--amber);
 }
 
-/* Écran Cible Unifié */
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  background: var(--bg);
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.lock-card {
+  width: 100%;
+  max-width: 340px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 24px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lock-icon {
+  font-size: 2.4rem;
+}
+.lock-error {
+  font-size: 0.82rem;
+  color: var(--red);
+  font-weight: 700;
+  min-height: 18px;
+}
+.lock-attempts {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+/* =========================================================
+   ÉCRAN CIBLE UNIFIÉ (1–6 CASES) & DASHBOARD LIVE
+   ========================================================= */
 #view-target {
   position: relative;
   background: #070a10;
@@ -966,6 +1148,7 @@ button:disabled {
   padding: 8px 10px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
   z-index: 10;
 }
 #view-target.single-zone .target-hud-bar {
@@ -981,30 +1164,36 @@ button:disabled {
 .target-hud-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 .target-pill {
   background: rgba(0, 0, 0, 0.65);
   color: #fff;
-  padding: 6px 10px;
+  padding: 6px 9px;
   border-radius: 99px;
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 700;
+  max-width: 90px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .target-hud-stats {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   background: rgba(0, 0, 0, 0.72);
   padding: 6px 10px;
   border-radius: 99px;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .speed-pill {
   color: #c084fc;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
 }
 .target-pause-btn {
   pointer-events: auto;
@@ -1028,24 +1217,24 @@ button:disabled {
   font-size: 0.8rem;
 }
 
-/* Bandeau de consigne active (Radio DS, Bascule, Duel, Simon inversé) */
 .rule-banner {
-  background: rgba(15, 23, 42, 0.92);
+  background: rgba(15, 23, 42, 0.94);
   border-bottom: 2px solid var(--amber);
   color: var(--amber);
   text-align: center;
-  padding: 8px 12px;
-  font-size: 0.88rem;
+  padding: 8px 10px;
+  font-size: 0.82rem;
   font-weight: 900;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   text-transform: uppercase;
+  flex-shrink: 0;
   z-index: 9;
 }
 #view-target.single-zone .rule-banner {
   position: absolute;
-  top: calc(54px + env(safe-area-inset-top));
-  left: 12px;
-  right: 12px;
+  top: calc(56px + env(safe-area-inset-top));
+  left: 10px;
+  right: 10px;
   border-radius: 12px;
   border: 2px solid var(--amber);
   pointer-events: none;
@@ -1056,7 +1245,8 @@ button:disabled {
 }
 
 .target-grid {
-  flex: 1;
+  flex: 1 1 0%;
+  min-height: 0;
   display: grid;
   gap: 10px;
   padding: 10px;
@@ -1101,7 +1291,7 @@ button:disabled {
   justify-content: center;
   text-align: center;
   padding: 8px;
-  font-size: 1.9rem;
+  font-size: 1.85rem;
   font-weight: 900;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.16);
@@ -1112,7 +1302,7 @@ button:disabled {
   border: none;
   border-radius: 0;
   background: #070a10;
-  font-size: 3.2rem;
+  font-size: 3.1rem;
 }
 .target-zone.state-green {
   background: var(--green) !important;
@@ -1144,7 +1334,7 @@ button:disabled {
 /* Dashboard Live */
 .live-stats-row {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .stat-box {
@@ -1239,7 +1429,9 @@ button:disabled {
   border-color: var(--amber);
 }
 
-/* Résultats, Heatmap & Graphique */
+/* =========================================================
+   RÉSULTATS, HEATMAP & GRAPHIQUE
+   ========================================================= */
 .pb-banner,
 .benchmark-banner {
   background: linear-gradient(
@@ -1253,11 +1445,11 @@ button:disabled {
   padding: 10px;
   border-radius: 12px;
   font-weight: 800;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
 }
 .results-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .result-card {
@@ -1297,6 +1489,7 @@ button:disabled {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   padding: 8px 10px;
   background: var(--surface-light);
   border-radius: 10px;
@@ -1305,7 +1498,7 @@ button:disabled {
 
 .heatmap-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 .heatmap-cell {
@@ -1318,7 +1511,7 @@ button:disabled {
   gap: 2px;
 }
 .heatmap-cell strong {
-  font-size: 1.02rem;
+  font-size: 1rem;
 }
 .heatmap-cell small {
   font-size: 0.72rem;
@@ -1345,7 +1538,9 @@ button:disabled {
   margin-top: 14px;
 }
 
-/* Modales plein écran mobile */
+/* =========================================================
+   MODALES PLEIN ÉCRAN GSM, GUIDE & HISTORIQUE
+   ========================================================= */
 .modal {
   position: fixed;
   inset: 0;
@@ -1367,32 +1562,23 @@ button:disabled {
   flex-direction: column;
   overflow: hidden;
 }
-@media (max-width: 640px) {
-  .modal {
-    padding: 0;
-  }
-  .modal-sheet {
-    max-width: 100%;
-    max-height: 100dvh;
-    height: 100dvh;
-    border-radius: 0;
-    border: none;
-    padding-top: env(safe-area-inset-top);
-  }
-}
 .modal-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   padding: 12px 14px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 .modal-body {
-  flex: 1;
+  flex: 1 1 0%;
+  min-height: 0;
   padding: 14px;
+  padding-bottom: max(28px, env(safe-area-inset-bottom));
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
@@ -1407,10 +1593,9 @@ button:disabled {
   flex-shrink: 0;
 }
 
-/* Guide & Historique */
 .seg-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
   padding: 10px 14px;
   background: var(--surface);
@@ -1423,7 +1608,7 @@ button:disabled {
   border-radius: 9px;
   background: var(--surface-light);
   color: var(--text-muted);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
 }
 .seg-tab.active {
   background: var(--green);
@@ -1501,6 +1686,7 @@ details.guide-acc summary::-webkit-details-marker {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1525,6 +1711,8 @@ details.guide-acc summary::-webkit-details-marker {
   transition: transform 0.22s ease;
   max-width: 92vw;
   text-align: center;
+  white-space: normal;
+  line-height: 1.3;
   box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
 }
 #toast.show {
@@ -1541,245 +1729,22 @@ details.guide-acc summary::-webkit-details-marker {
 }
 
 /* =========================================================
-   AJOUTS v7 : VERROUILLAGE PBKDF2, INTERVALS.ICU, ENVIE & IA
+   ADAPTATIONS PETITS ÉCRANS GSM (<= 640px)
    ========================================================= */
-.lock-screen {
-  position: fixed;
-  inset: 0;
-  background: var(--bg);
-  z-index: 9500;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-.lock-card {
-  width: 100%;
-  max-width: 340px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  padding: 24px 18px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.lock-icon {
-  font-size: 2.4rem;
-}
-.lock-error {
-  font-size: 0.82rem;
-  color: var(--red);
-  font-weight: 700;
-  min-height: 18px;
-}
-.lock-attempts {
-  font-size: 0.76rem;
-  color: var(--text-muted);
+@media (max-width: 640px) {
+  .modal {
+    padding: 0;
+  }
+  .modal-sheet {
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border: none;
+    padding-top: env(safe-area-inset-top);
+  }
 }
 
-.hash-output {
-  font-family: monospace;
-  font-size: 0.75rem;
-  color: var(--green);
-}
-
-/* Bandeau Intervals.icu & Boutons inline dans la carte Coach */
-.icu-strip {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  background: #0f172a;
-  border: 1px solid var(--border);
-}
-.icu-pills-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-.icu-pill {
-  font-size: 0.74rem;
-  padding: 3px 7px;
-  border-radius: 7px;
-  background: var(--surface-light);
-  color: #cbd5e1;
-}
-.btn-inline {
-  min-height: 30px;
-  padding: 4px 10px;
-  font-size: 0.75rem;
-  border-radius: 8px;
-  background: var(--surface-light);
-  color: var(--text);
-  border: 1px solid var(--border);
-  white-space: nowrap;
-}
-.btn-inline.ai {
-  background: rgba(0, 176, 255, 0.16);
-  border-color: var(--blue);
-  color: var(--blue);
-}
-.ai-badge {
-  display: inline-block;
-  font-size: 0.65rem;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: var(--blue);
-  color: #031524;
-  vertical-align: middle;
-  margin-left: 4px;
-}
-
-/* Jauge Envie 1–5 */
-.desire-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.desire-pills {
-  display: flex;
-  gap: 5px;
-}
-.desire-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: var(--surface-light);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  font-size: 0.82rem;
-}
-.desire-btn.selected {
-  background: var(--amber);
-  color: #1a1400;
-  border-color: var(--amber);
-}
-.coach-rec-diag {
-  font-size: 0.78rem;
-  color: var(--blue);
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-/* =========================================================
-   CORRECTIF RESPONSIVE GSM (v8 — ANTI-DÉBORDEMENT & SCROLL)
-   ========================================================= */
-html,
-body {
-  max-width: 100vw;
-  overflow-x: hidden;
-}
-
-/* Empêche les conteneurs flex/grid de couper le bas ou la droite sur GSM */
-.view,
-.modal-sheet,
-.scroll-container,
-.modal-body,
-.tab-panel,
-.card {
-  min-width: 0;
-  min-height: 0;
-}
-
-.scroll-container,
-.modal-body {
-  overflow-x: hidden;
-  padding-bottom: max(36px, env(safe-area-inset-bottom));
-}
-
-.lobby-body {
-  padding-bottom: 28px;
-}
-
-button,
-.pill-btn,
-.select-input,
-.text-input {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.pill-btn {
-  white-space: normal;
-  line-height: 1.15;
-  padding: 8px 4px;
-  word-break: break-word;
-}
-
-/* Toast multi-lignes pour ne jamais dépasser l'écran */
-#toast {
-  white-space: normal;
-  line-height: 1.3;
-}
-
-/* Jauge Envie 1-5 : label au-dessus, 5 boutons pleine largeur dessous */
-.desire-row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-}
-.desire-pills {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 6px;
-  width: 100%;
-}
-.desire-btn {
-  width: 100%;
-  height: 38px;
-}
-
-/* Ligne d'un GSM : nom pleine largeur en haut, boutons ↑ ↓ ⚡ ✕ en dessous */
-.device-row-top {
-  flex-wrap: wrap;
-}
-.device-name-input {
-  flex: 1 1 170px;
-}
-
-/* Choix des cases d'un GSM : titre au-dessus, 4 gros boutons en dessous */
-.device-zones-row {
-  grid-template-columns: repeat(4, 1fr);
-}
-.device-zones-label {
-  grid-column: 1 / -1;
-  margin-bottom: -2px;
-}
-
-/* Code P2P & Interrupteurs (ex. Caméra + bouton Calibrer) */
-.session-code-box {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.session-code-digits {
-  font-size: 1.65rem;
-  letter-spacing: 4px;
-}
-.toggle-row {
-  flex-wrap: wrap;
-  row-gap: 8px;
-}
-.toggle-label {
-  flex: 1 1 170px;
-}
-
-/* HUD en jeu : passe proprement sur 2 lignes si écran étroit */
-.target-hud-bar {
-  flex-wrap: wrap;
-  row-gap: 6px;
-}
-.target-hud-stats {
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-/* Ajustements spécifiques petits écrans GSM (<= 480px) */
 @media (max-width: 480px) {
   .header-bar {
     padding: 8px 10px;
@@ -1796,19 +1761,7 @@ button,
     font-size: 0.74rem;
   }
 
-  /* Onglets du Salon Hôte lisibles sans déborder */
-  .lobby-tabs {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .lobby-tab {
-    font-size: 0.7rem;
-    padding: 10px 2px;
-    gap: 2px;
-    flex-wrap: wrap;
-    line-height: 1.15;
-  }
-
-  /* Coach journée vélo (5 choix) -> 3 en haut + 2 en bas bien larges */
+  /* 5 boutons journée vélo -> 3 en haut + 2 en bas bien lisibles */
   .coach-card .pill-grid-5 {
     display: flex;
     flex-wrap: wrap;
@@ -1818,34 +1771,14 @@ button,
     flex: 1 1 30%;
   }
 
-  /* Filtres Contexte (4 longs libellés) -> grille 2×2 confortable */
+  /* 4 filtres longs -> grille 2×2 */
   #res-context-pills,
   #history-filter-pills {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  /* Créateur de routine : menus déroulants en pleine largeur */
+  /* Créateur de routine : 1 colonne sur petit écran */
   #modal-routine-builder .grid-2 {
     grid-template-columns: 1fr;
-  }
-
-  /* Jours agenda .ics compacts */
-  .day-picker {
-    gap: 3px;
-  }
-  .day-btn {
-    font-size: 0.68rem;
-    padding: 0 2px;
-  }
-
-  /* Modales : hauteur sûre avec scroll garanti jusqu'au dernier bouton */
-  .modal-sheet {
-    height: 100dvh;
-    max-height: 100dvh;
-  }
-  .modal-body {
-    flex: 1 1 auto;
-    overflow-y: auto;
-    -webkit-overflow-scrolling: touch;
   }
 }
