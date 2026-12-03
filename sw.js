@@ -8,7 +8,7 @@ const CACHE_NAME = "veloreflex-cache-v9";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
-  "./style.css",
+  "./style.css?v=9",
   "./manifest.json",
   "./icon.svg",
   "./js/state.js",
