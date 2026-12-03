@@ -1666,3 +1666,186 @@ details.guide-acc summary::-webkit-details-marker {
   font-weight: 600;
   line-height: 1.35;
 }
+
+/* =========================================================
+   CORRECTIF RESPONSIVE GSM (v8 — ANTI-DÉBORDEMENT & SCROLL)
+   ========================================================= */
+html,
+body {
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+/* Empêche les conteneurs flex/grid de couper le bas ou la droite sur GSM */
+.view,
+.modal-sheet,
+.scroll-container,
+.modal-body,
+.tab-panel,
+.card {
+  min-width: 0;
+  min-height: 0;
+}
+
+.scroll-container,
+.modal-body {
+  overflow-x: hidden;
+  padding-bottom: max(36px, env(safe-area-inset-bottom));
+}
+
+.lobby-body {
+  padding-bottom: 28px;
+}
+
+button,
+.pill-btn,
+.select-input,
+.text-input {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pill-btn {
+  white-space: normal;
+  line-height: 1.15;
+  padding: 8px 4px;
+  word-break: break-word;
+}
+
+/* Toast multi-lignes pour ne jamais dépasser l'écran */
+#toast {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+/* Jauge Envie 1-5 : label au-dessus, 5 boutons pleine largeur dessous */
+.desire-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+.desire-pills {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+.desire-btn {
+  width: 100%;
+  height: 38px;
+}
+
+/* Ligne d'un GSM : nom pleine largeur en haut, boutons ↑ ↓ ⚡ ✕ en dessous */
+.device-row-top {
+  flex-wrap: wrap;
+}
+.device-name-input {
+  flex: 1 1 170px;
+}
+
+/* Choix des cases d'un GSM : titre au-dessus, 4 gros boutons en dessous */
+.device-zones-row {
+  grid-template-columns: repeat(4, 1fr);
+}
+.device-zones-label {
+  grid-column: 1 / -1;
+  margin-bottom: -2px;
+}
+
+/* Code P2P & Interrupteurs (ex. Caméra + bouton Calibrer) */
+.session-code-box {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.session-code-digits {
+  font-size: 1.65rem;
+  letter-spacing: 4px;
+}
+.toggle-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.toggle-label {
+  flex: 1 1 170px;
+}
+
+/* HUD en jeu : passe proprement sur 2 lignes si écran étroit */
+.target-hud-bar {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.target-hud-stats {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* Ajustements spécifiques petits écrans GSM (<= 480px) */
+@media (max-width: 480px) {
+  .header-bar {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .brand {
+    font-size: 0.98rem;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .btn-small {
+    padding: 6px 8px;
+    font-size: 0.74rem;
+  }
+
+  /* Onglets du Salon Hôte lisibles sans déborder */
+  .lobby-tabs {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .lobby-tab {
+    font-size: 0.7rem;
+    padding: 10px 2px;
+    gap: 2px;
+    flex-wrap: wrap;
+    line-height: 1.15;
+  }
+
+  /* Coach journée vélo (5 choix) -> 3 en haut + 2 en bas bien larges */
+  .coach-card .pill-grid-5 {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .coach-card .pill-grid-5 .pill-btn {
+    flex: 1 1 30%;
+  }
+
+  /* Filtres Contexte (4 longs libellés) -> grille 2×2 confortable */
+  #res-context-pills,
+  #history-filter-pills {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  /* Créateur de routine : menus déroulants en pleine largeur */
+  #modal-routine-builder .grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  /* Jours agenda .ics compacts */
+  .day-picker {
+    gap: 3px;
+  }
+  .day-btn {
+    font-size: 0.68rem;
+    padding: 0 2px;
+  }
+
+  /* Modales : hauteur sûre avec scroll garanti jusqu'au dernier bouton */
+  .modal-sheet {
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+  .modal-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
