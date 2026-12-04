@@ -24,6 +24,8 @@ import {
 import { setHitHandler } from "./target-ui.js";
 import {
   endSession,
+  handleGuestDisconnectedInGame,
+  handleGuestReconnectedInGame,
   handleHostIncomingMessage,
   setResultsHandler,
   startRoutine,
@@ -713,6 +715,8 @@ configureNetworkHooks({
   onPeersChanged: renderHostDevicesList,
   onHostMessage: handleHostIncomingMessage,
   onGuestEnd: (/** @type {any} */ stats) => renderResultsView(stats, false),
+  onGuestDisconnected: handleGuestDisconnectedInGame,
+  onGuestReconnected: handleGuestReconnectedInGame,
 });
 
 setHitHandler((payload) => {

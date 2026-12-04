@@ -4,7 +4,7 @@ const sw = /** @type {ServiceWorkerGlobalScope} */ (
   /** @type {unknown} */ (self)
 );
 
-const CACHE_NAME = "veloreflex-cache-v9";
+const CACHE_NAME = "veloreflex-cache-v10";
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",

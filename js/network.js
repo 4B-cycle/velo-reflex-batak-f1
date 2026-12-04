@@ -26,19 +26,32 @@ const PEER_CONFIG = {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" },
     ],
   },
 };
 
+const CLIENT_ID_KEY = "veloreflex_client_id_v1";
+const HEARTBEAT_MS = 3000;
+const HEARTBEAT_TIMEOUT_MS = 8000;
+
 /** @type {any} */
 let reconnectTimer = null;
+/** @type {any} */
+let heartbeatInterval = null;
 let guestKicked = false;
+
+/** Mémorise le nom et les cases d'un GSM s'il se déconnecte puis revient */
+/** @type {Map<string, { num: number, name: string, zones: number }>} */
+const rememberedGuests = new Map();
 
 /** @type {any} */
 const hooks = {
   onPeersChanged: () => {},
   onHostMessage: () => {},
   onGuestEnd: () => {},
+  onGuestDisconnected: () => {},
+  onGuestReconnected: () => {},
 };
 
 /** @param {any} callbacks */
@@ -46,10 +59,28 @@ export function configureNetworkHooks(callbacks) {
   Object.assign(hooks, callbacks);
 }
 
+/** Identifiant stable de ce téléphone pendant la session navigateur */
+function getStableClientId() {
+  try {
+    let id = sessionStorage.getItem(CLIENT_ID_KEY);
+    if (!id) {
+      id = "gsm_" + Math.random().toString(36).slice(2, 10);
+      sessionStorage.setItem(CLIENT_ID_KEY, id);
+    }
+    return id;
+  } catch (_) {
+    return "gsm_" + Math.random().toString(36).slice(2, 10);
+  }
+}
+
+/* =========================================================================
+   1. HÔTE : CRÉATION SESSION, HANDSHAKE HELLO & HEARTBEAT PING/PONG
+   ========================================================================= */
 export function initHostPeer() {
   cleanupPeer();
   AppState.role = "host";
   AppState.guests.clear();
+  rememberedGuests.clear();
   AppState.deviceOrder = ["host"];
   $("host-peer-status").textContent = "Connexion P2P...";
   $("host-code-display").textContent = "----";
@@ -72,49 +103,74 @@ export function initHostPeer() {
       $("host-code-header").textContent = code;
       $("host-peer-status").textContent = "● En ligne";
       $("host-peer-status").style.color = "var(--green)";
+      startHostHeartbeat();
       hooks.onPeersChanged();
     });
 
+    // Reconnexion automatique au broker si le WebSocket tombe en arrière-plan
+    peer.on("disconnected", () => {
+      if (AppState.role === "host" && !peer.destroyed) {
+        $("host-peer-status").textContent = "⟳ Reconnexion...";
+        $("host-peer-status").style.color = "var(--amber)";
+        setTimeout(() => {
+          if (AppState.peer === peer && !peer.destroyed && peer.disconnected) {
+            try {
+              peer.reconnect();
+            } catch (_) {}
+          }
+        }, 1200);
+      }
+    });
+
     peer.on("connection", (/** @type {any} */ conn) => {
+      /** @type {string | null} */
+      let boundId = null;
+
       conn.on("open", () => {
-        const num = getNextTargetNumber();
-        const guest = {
-          id: conn.peer,
-          num,
-          name: `Tél. #${num}`,
-          zones: 1,
-          conn,
-        };
-        AppState.guests.set(conn.peer, guest);
-        ensureDeviceInOrder(conn.peer);
-
-        conn.send({
-          type: "WELCOME",
-          targetNum: num,
-          name: guest.name,
-          zones: guest.zones,
-          contactless: AppState.config.contactless && guest.zones === 1,
-          sensory: AppState.config.sensory,
-        });
-
-        hooks.onPeersChanged();
-        showToast(`${guest.name} connecté !`);
-        AudioEngine.tick();
+        // Demande l'identifiant stable au GSM invité
+        try {
+          conn.send({ type: "WHOAMI" });
+        } catch (_) {}
       });
 
-      conn.on("data", (/** @type {any} */ msg) =>
-        hooks.onHostMessage(conn.peer, msg),
-      );
+      conn.on("data", (/** @type {any} */ msg) => {
+        if (!msg || typeof msg !== "object") return;
 
-      conn.on("close", () => {
-        const g = AppState.guests.get(conn.peer);
-        if (g) {
-          AppState.guests.delete(conn.peer);
-          removeDeviceFromOrder(conn.peer);
-          showToast(`${g.name} déconnecté`);
-          hooks.onPeersChanged();
+        if (msg.type === "HELLO") {
+          const clientId = String(msg.clientId || conn.peer);
+          boundId = clientId;
+          registerOrUpdateGuest(clientId, conn);
+          return;
+        }
+
+        if (msg.type === "PONG") {
+          const id = boundId || conn.peer;
+          const g = AppState.guests.get(id);
+          if (g) {
+            g.lastPong = Date.now();
+            g.rtt = msg.ts ? Math.max(1, Date.now() - msg.ts) : g.rtt;
+          }
+          return;
+        }
+
+        if (boundId) {
+          const g = AppState.guests.get(boundId);
+          if (g) g.lastPong = Date.now();
+          hooks.onHostMessage(boundId, msg);
         }
       });
+
+      const handleDrop = () => {
+        if (!boundId) return;
+        const g = AppState.guests.get(boundId);
+        // Ignore les fermetures d'une ancienne connexion déjà remplacée
+        if (g && g.conn === conn) {
+          handleHostGuestDropped(boundId);
+        }
+      };
+
+      conn.on("close", handleDrop);
+      conn.on("error", handleDrop);
     });
 
     peer.on("error", (/** @type {any} */ err) => {
@@ -131,18 +187,127 @@ export function initHostPeer() {
   tryCreate();
 }
 
+/**
+ * Enregistre un nouveau GSM ou restaure proprement un GSM qui vient de se reconnecter
+ * @param {string} clientId
+ * @param {any} conn
+ */
+function registerOrUpdateGuest(clientId, conn) {
+  const existing = AppState.guests.get(clientId);
+  const remembered = rememberedGuests.get(clientId);
+  const isReconnect = !!(existing || remembered);
+
+  if (existing && existing.conn && existing.conn !== conn) {
+    try {
+      existing.conn.close();
+    } catch (_) {}
+  }
+
+  const num = existing
+    ? existing.num
+    : remembered
+      ? remembered.num
+      : getNextTargetNumber();
+  const name = existing
+    ? existing.name
+    : remembered
+      ? remembered.name
+      : `Tél. #${num}`;
+  const zones = existing ? existing.zones : remembered ? remembered.zones : 1;
+
+  const guest = {
+    id: clientId,
+    num,
+    name,
+    zones,
+    conn,
+    lastPong: Date.now(),
+    rtt: 0,
+  };
+
+  AppState.guests.set(clientId, guest);
+  rememberedGuests.set(clientId, { num, name, zones });
+  ensureDeviceInOrder(clientId);
+
+  try {
+    conn.send({
+      type: "WELCOME",
+      targetNum: num,
+      name: guest.name,
+      zones: guest.zones,
+      contactless: AppState.config.contactless && guest.zones === 1,
+      sensory: AppState.config.sensory,
+    });
+  } catch (_) {}
+
+  hooks.onPeersChanged();
+  if (isReconnect) {
+    showToast(`${guest.name} reconnecté !`, 1800);
+    hooks.onGuestReconnected(clientId);
+  } else {
+    showToast(`${guest.name} connecté !`);
+    AudioEngine.tick();
+  }
+}
+
+/** @param {string} clientId */
+function handleHostGuestDropped(clientId) {
+  const g = AppState.guests.get(clientId);
+  if (!g) return;
+  rememberedGuests.set(clientId, { num: g.num, name: g.name, zones: g.zones });
+  AppState.guests.delete(clientId);
+  removeDeviceFromOrder(clientId);
+  showToast(`${g.name} déconnecté`, 2000);
+  hooks.onGuestDisconnected(clientId);
+  hooks.onPeersChanged();
+}
+
+function startHostHeartbeat() {
+  clearInterval(heartbeatInterval);
+  heartbeatInterval = setInterval(() => {
+    if (AppState.role !== "host") return;
+    const now = Date.now();
+    /** @type {string[]} */
+    const timedOut = [];
+
+    AppState.guests.forEach((/** @type {any} */ g) => {
+      if (!g.conn || !g.conn.open || now - g.lastPong > HEARTBEAT_TIMEOUT_MS) {
+        timedOut.push(g.id);
+      } else {
+        try {
+          g.conn.send({ type: "PING", ts: now });
+        } catch (_) {
+          timedOut.push(g.id);
+        }
+      }
+    });
+
+    timedOut.forEach((id) => {
+      const g = AppState.guests.get(id);
+      if (g && g.conn) {
+        try {
+          g.conn.close();
+        } catch (_) {}
+      }
+      handleHostGuestDropped(id);
+    });
+  }, HEARTBEAT_MS);
+}
+
 function getNextTargetNumber() {
   const used = new Set([1]);
   AppState.guests.forEach((/** @type {any} */ g) => used.add(g.num));
+  rememberedGuests.forEach((r) => used.add(r.num));
   let n = 2;
   while (used.has(n)) n++;
   return n;
 }
 
-/** @param {string} peerId */
-export function kickGuest(peerId) {
-  const g = AppState.guests.get(peerId);
+/** @param {string} clientId */
+export function kickGuest(clientId) {
+  const g = AppState.guests.get(clientId);
   if (!g) return;
+  rememberedGuests.delete(clientId);
   try {
     if (g.conn && g.conn.open) g.conn.send({ type: "KICKED" });
     setTimeout(() => {
@@ -151,9 +316,10 @@ export function kickGuest(peerId) {
       } catch (_) {}
     }, 80);
   } catch (_) {}
-  AppState.guests.delete(peerId);
-  removeDeviceFromOrder(peerId);
+  AppState.guests.delete(clientId);
+  removeDeviceFromOrder(clientId);
   showToast(`${g.name} retiré`);
+  hooks.onGuestDisconnected(clientId);
   hooks.onPeersChanged();
 }
 
@@ -166,31 +332,39 @@ export function flashSingleDevice(deviceId) {
   }
   const g = AppState.guests.get(deviceId);
   if (g && g.conn && g.conn.open) {
-    g.conn.send({ type: "TEST_FLASH", zones: g.zones, name: g.name });
-    AudioEngine.hit();
-    showToast(`Flash envoyé à ${g.name}`);
+    try {
+      g.conn.send({ type: "TEST_FLASH", zones: g.zones, name: g.name });
+      AudioEngine.hit();
+      showToast(`Flash envoyé à ${g.name}`);
+    } catch (_) {}
   }
 }
 
-/** @param {string} peerId */
-export function syncGuestConfig(peerId) {
-  const g = AppState.guests.get(peerId);
-  if (!g || !g.conn || !g.conn.open) return;
-  g.conn.send({
-    type: "CONFIG",
-    name: g.name,
-    zones: g.zones,
-    contactless: AppState.config.contactless && g.zones === 1,
-    sensory: AppState.config.sensory,
-  });
+/** @param {string} clientId */
+export function syncGuestConfig(clientId) {
+  const g = AppState.guests.get(clientId);
+  if (!g) return;
+  rememberedGuests.set(clientId, { num: g.num, name: g.name, zones: g.zones });
+  if (!g.conn || !g.conn.open) return;
+  try {
+    g.conn.send({
+      type: "CONFIG",
+      name: g.name,
+      zones: g.zones,
+      contactless: AppState.config.contactless && g.zones === 1,
+      sensory: AppState.config.sensory,
+    });
+  } catch (_) {}
 }
 
 export function syncAllGuestsConfig() {
   AppState.guests.forEach((/** @type {any} */ g) => syncGuestConfig(g.id));
 }
 
+/* =========================================================================
+   2. INVITÉ : CONNEXION, HANDSHAKE HELLO & RECONNEXION AUTO
+   ========================================================================= */
 /**
- * Connexion Invité avec reconnexion automatique en cas de micro-coupure Wi-Fi / arrière-plan
  * @param {string} code
  * @param {boolean} [isRetry]
  */
@@ -220,6 +394,7 @@ export function connectAsGuest(code, isRetry = false) {
 
   const peer = new PeerCtor(PEER_CONFIG);
   AppState.peer = peer;
+  const myClientId = getStableClientId();
 
   peer.on("open", () => {
     const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
@@ -231,7 +406,7 @@ export function connectAsGuest(code, isRetry = false) {
           scheduleGuestReconnect(code);
         } else {
           statusEl.textContent =
-            "Impossible de joindre cette session. Vérifiez le code.";
+            "Impossible de joindre l’Hôte. Vérifiez le code et le réseau.";
         }
       }
     }, 6500);
@@ -242,11 +417,30 @@ export function connectAsGuest(code, isRetry = false) {
       $("guest-wait-status").textContent = "● Connecté à l'Hôte";
       $("guest-wait-status").style.color = "var(--green)";
       WakeLockManager.acquire();
+      try {
+        conn.send({ type: "HELLO", clientId: myClientId });
+      } catch (_) {}
     });
 
-    conn.on("data", (/** @type {any} */ msg) => handleGuestMessage(msg));
+    conn.on("data", (/** @type {any} */ msg) => {
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "WHOAMI") {
+        try {
+          conn.send({ type: "HELLO", clientId: myClientId });
+        } catch (_) {}
+        return;
+      }
+      if (msg.type === "PING") {
+        try {
+          conn.send({ type: "PONG", ts: msg.ts });
+        } catch (_) {}
+        return;
+      }
+      handleGuestMessage(msg);
+    });
 
-    conn.on("close", () => {
+    const onDrop = () => {
+      if (AppState.hostConn !== conn) return;
       setPauseOverlay(false, false);
       setRuleBanner("");
       if (AppState.role === "guest" && !guestKicked && AppState.lastGuestCode) {
@@ -255,7 +449,10 @@ export function connectAsGuest(code, isRetry = false) {
         showView("view-guest-wait");
         scheduleGuestReconnect(AppState.lastGuestCode);
       }
-    });
+    };
+
+    conn.on("close", onDrop);
+    conn.on("error", onDrop);
   });
 
   peer.on("error", () => {
@@ -274,11 +471,26 @@ function scheduleGuestReconnect(code) {
     if (AppState.role === "guest" && !guestKicked) {
       connectAsGuest(code, true);
     }
-  }, 2500);
+  }, 2200);
 }
+
+// Si un GSM Invité revient au premier plan après un verrouillage, vérifie tout de suite la connexion
+document.addEventListener("visibilitychange", () => {
+  if (
+    document.visibilityState === "visible" &&
+    AppState.role === "guest" &&
+    !guestKicked &&
+    AppState.lastGuestCode
+  ) {
+    if (!AppState.hostConn || !AppState.hostConn.open) {
+      connectAsGuest(AppState.lastGuestCode, true);
+    }
+  }
+});
 
 export function cleanupPeer() {
   clearTimeout(reconnectTimer);
+  clearInterval(heartbeatInterval);
   guestKicked = true;
   if (AppState.hostConn) {
     try {
@@ -299,36 +511,59 @@ export function cleanupPeer() {
 /** @param {any} payload */
 export function broadcastGuests(payload) {
   AppState.guests.forEach((/** @type {any} */ g) => {
-    if (g.conn && g.conn.open) g.conn.send(payload);
+    if (g.conn && g.conn.open) {
+      try {
+        g.conn.send(payload);
+      } catch (_) {}
+    }
   });
 }
 
 /**
+ * Envoie une commande à une cible précise. Retourne false si l'appareil est hors-ligne.
  * @param {string} targetId
  * @param {any} payload
+ * @returns {boolean}
  */
 export function sendToTarget(targetId, payload) {
   const { deviceId, zone } = splitTargetId(targetId);
   const fullPayload = { ...payload, zone };
   if (deviceId === "host") {
     handleLocalDeviceCommand(fullPayload);
-  } else {
-    const g = AppState.guests.get(deviceId);
-    if (g && g.conn && g.conn.open) g.conn.send(fullPayload);
+    return true;
   }
+  const g = AppState.guests.get(deviceId);
+  if (g && g.conn && g.conn.open) {
+    try {
+      g.conn.send(fullPayload);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  return false;
 }
 
 /**
  * @param {string} deviceId
  * @param {any} payload
+ * @returns {boolean}
  */
 export function sendToDevice(deviceId, payload) {
   if (deviceId === "host") {
     handleLocalDeviceCommand(payload);
-  } else {
-    const g = AppState.guests.get(deviceId);
-    if (g && g.conn && g.conn.open) g.conn.send(payload);
+    return true;
   }
+  const g = AppState.guests.get(deviceId);
+  if (g && g.conn && g.conn.open) {
+    try {
+      g.conn.send(payload);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  return false;
 }
 
 /** @param {any} msg */
@@ -449,6 +684,7 @@ async function handleGuestMessage(msg) {
     case "FLASH":
     case "SIMON_INPUT":
     case "MIRROR_INPUT":
+    case "SET_ZONES":
       handleLocalDeviceCommand(msg);
       break;
 
