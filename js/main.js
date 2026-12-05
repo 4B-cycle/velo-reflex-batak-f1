@@ -9,7 +9,7 @@ import {
   showToast,
   showView
 } from './state.js';
-import { AudioEngine, ContactlessSensor, WakeLockManager } from './hardware.js';
+import { AudioEngine, ContactlessSensor, WakeLockManager, unlockSpeech } from './hardware.js';
 import {
   broadcastGuests,
   cleanupPeer,
@@ -39,6 +39,7 @@ import {
   updateSessionMeta
 } from './storage.js';
 import { initGuideBindings, openGuideModal, setGuidePresetHandler } from './guide.js';
+import { getModeDiagramSVG } from './mode-diagrams.js';
 import {
   initRoutineBuilder,
   renderRoutinesTab,
@@ -78,7 +79,7 @@ function updateFooterSummary() {
   const totalTargets = devices.reduce((acc, d) => acc + d.zones, 0);
   const goalStr = cfg.goalType === 'time' ? formatClock(cfg.goalValue) : `${cfg.goalValue}🎯`;
   const setsStr = cfg.sets > 1 ? `${cfg.sets}×` : '';
-  const turboTag = cfg.delayMode === 'turbo' && !['bet', 'radiods', 'warmup', 'simon'].includes(cfg.mode) ? ' · ⚡0ms' : '';
+  const turboTag = cfg.delayMode === 'turbo' && !['bet', 'radiods', 'nback', 'warmup', 'simon'].includes(cfg.mode) ? ' · ⚡0ms' : '';
   const perfTag = cfg.perfMode ? ' · 🚀' : '';
   const modeShort = MODE_META[cfg.mode].label.replace(/^\d+[a-z]?\.\s*/, '');
 
@@ -210,7 +211,7 @@ function renderHostDevicesList() {
 }
 
 /* =========================================================================
-   3. SÉLECTEUR DES 13 MODES, NIVEAUX N1–N3 & PRESETS
+   3. SÉLECTEUR DES 15 MODES, SCHÉMA VISUEL SVG, NIVEAUX N1–N3 & PRESETS
    ========================================================================= */
 function buildModeSelector() {
   const grid = $('mode-selector');
@@ -235,6 +236,11 @@ function selectMode(mode) {
     AppState.config.goalType = 'time';
     AppState.config.goalValue = mode === 'bet' ? 1200 : 600;
     AppState.config.delayMode = 'course';
+  } else if (mode === 'nback') {
+    AppState.config.goalType = 'time';
+    AppState.config.goalValue = 900;
+    AppState.config.delayMode = 'course';
+    AppState.config.betPace = 'active';
   } else if (mode === 'warmup') {
     AppState.config.goalType = 'time';
     AppState.config.goalValue = 240;
@@ -256,7 +262,7 @@ function applyPresetConfig(preset) {
     AudioEngine.init();
     WakeLockManager.acquire();
     initHostPeer();
-    if (AppState.guests.size === 0 && ['batak_flow', 'peripheral', 'breach', 'mirror', 'duel'].includes(AppState.config.mode)) {
+    if (AppState.guests.size === 0 && ['batak_flow', 'peripheral', 'breach', 'mirror', 'duel', 'sequence'].includes(AppState.config.mode)) {
       AppState.hostDevice.zones = 6;
     }
   }
@@ -277,8 +283,10 @@ function syncAllConfigControls() {
 
   $('mode-when-badge').textContent = meta.when;
   $('mode-tip-box').innerHTML =
-    `<strong>Niveau ${cfg.level} :</strong> ${meta.levels[cfg.level - 1]}<br/>` +
-    `<span style="opacity:0.85;">${meta.tip}</span>`;
+    `${getModeDiagramSVG(cfg.mode)}` +
+    `<div class="mode-meta-pills"><span class="mode-meta-pill">📱 ${meta.setup}</span><span class="mode-meta-pill">🧠 ${meta.when}</span></div>` +
+    `<div><strong>Niveau ${cfg.level} :</strong> ${meta.levels[cfg.level - 1]}</div>` +
+    `<div style="opacity:0.86; margin-top:3px;"><strong>Vélo :</strong> ${meta.develops}</div>`;
 
   $$('#duration-pills .pill-btn, #long-duration-pills .pill-btn').forEach((b) => {
     b.classList.toggle('selected', b.dataset.type === cfg.goalType && parseInt(b.dataset.val || '0', 10) === cfg.goalValue);
@@ -303,16 +311,31 @@ function syncAllConfigControls() {
   /** @type {HTMLInputElement} */ ($('chk-contactless')).checked = !!cfg.contactless;
   /** @type {HTMLInputElement} */ ($('chk-sensory')).checked = !!cfg.sensory;
 
-  $('bet-pace-wrap').classList.toggle('hidden', !['bet', 'radiods'].includes(cfg.mode));
+  $('bet-pace-wrap').classList.toggle('hidden', !['bet', 'radiods', 'nback'].includes(cfg.mode));
   $('nogo-speed-wrap').classList.toggle('hidden', !['gonogo', 'bet', 'radiods', 'stroop', 'switch', 'mirror'].includes(cfg.mode));
   $('breach-wrap').classList.toggle('hidden', cfg.mode !== 'breach');
   $('stroop-wrap').classList.toggle('hidden', cfg.mode !== 'stroop');
-  $('timeout-wrap').classList.toggle('hidden', !['batak', 'batak_flow', 'gonogo', 'bet', 'radiods', 'stroop', 'switch'].includes(cfg.mode));
-  $('delay-wrap').classList.toggle('hidden', ['simon', 'breach', 'bet', 'radiods', 'duel', 'warmup'].includes(cfg.mode));
+  $('timeout-wrap').classList.toggle('hidden', !['batak', 'batak_flow', 'gonogo', 'bet', 'radiods', 'stroop', 'switch', 'sequence'].includes(cfg.mode));
+  $('delay-wrap').classList.toggle('hidden', ['simon', 'breach', 'bet', 'radiods', 'nback', 'duel', 'warmup'].includes(cfg.mode));
   $('row-crash-alert').classList.toggle('hidden', !['batak', 'gonogo', 'bet', 'radiods', 'stroop'].includes(cfg.mode));
   $('row-autoscale').classList.toggle('hidden', !['gonogo', 'bet', 'radiods', 'stroop', 'breach'].includes(cfg.mode));
 
   updateFooterSummary();
+}
+
+/** Conseils non-bloquants au lancement pour éviter les mauvais setups */
+function showSmartLaunchHints() {
+  const cfg = AppState.config;
+  const activeDevices = getOrderedDevices().filter((d) => d.active);
+  const totalTargets = activeDevices.reduce((acc, d) => acc + d.zones, 0);
+
+  if (cfg.mode === 'radiods') {
+    showToast('📻 Radio DS : monte le volume du GSM Hôte pour entendre les ordres !', 2800);
+  } else if (cfg.mode === 'breach' && totalTargets > 12) {
+    showToast('💡 Astuce : Ouverture de brèche est plus lisible sur 4 à 6 cases.', 2800);
+  } else if (cfg.mode === 'nback' && activeDevices.length === 1 && activeDevices[0].zones > 1) {
+    showToast('💡 Astuce : N-Back est idéal en 1 case plein écran (onglet GSM).', 2800);
+  }
 }
 
 /* =========================================================================
@@ -345,7 +368,7 @@ function saveSettingsFromForm() {
 }
 
 /* =========================================================================
-   5. RÉSULTATS (RÉGULARITÉ ± ms, CADENCE, À CÔTÉ, NIVEAU +1, HEATMAP)
+   5. RÉSULTATS (VRAIE VITESSE EN FLUX CONTINU, RÉGULARITÉ, À CÔTÉ, HEATMAP)
    ========================================================================= */
 /**
  * @param {any} stats
@@ -358,7 +381,16 @@ function renderResultsView(stats, isHost) {
     : String(stats.score);
   $('res-score-lbl').textContent = stats.mode === 'duel' ? 'J1 (Vert) vs J2 (Bleu)' : 'Score Total';
 
-  $('res-avg-rt').textContent = stats.avgRt > 0 ? `${stats.avgRt} ms` : '--';
+  // En Batak Flux Continu, affiche l'intervalle médian par touche (vraie vitesse) au lieu du RT biaisé
+  const isFlow = stats.mode === 'batak_flow' && stats.medianInterHitMs > 0;
+  const avgValEl = $('res-avg-rt');
+  avgValEl.textContent = isFlow
+    ? `${stats.medianInterHitMs} ms`
+    : (stats.avgRt > 0 ? `${stats.avgRt} ms` : '--');
+  if (avgValEl.nextElementSibling) {
+    avgValEl.nextElementSibling.textContent = isFlow ? 'Vitesse / touche' : 'Moyenne';
+  }
+
   $('res-std-rt').textContent = stats.stdRt > 0 ? `±${stats.stdRt} ms` : '--';
   $('res-best-rt').textContent = stats.bestRt > 0 ? `${stats.bestRt} ms` : '--';
   $('res-cadence').textContent = stats.cadence > 0 ? `${stats.cadence}/m` : '--';
@@ -612,9 +644,13 @@ setHitHandler((payload) => {
 
 setResultsHandler((stats, isHost) => renderResultsView(stats, isHost));
 setGuidePresetHandler((preset) => applyPresetConfig(preset));
-setRoutineLaunchHandler((routine) => startRoutine(routine));
+setRoutineLaunchHandler((routine) => {
+  unlockSpeech();
+  startRoutine(routine);
+});
 
 setCoachLaunchHandler((action) => {
+  unlockSpeech();
   if (action.type === 'preset') {
     applyPresetConfig(action.preset);
   } else if (action.type === 'routine' && action.routine) {
@@ -1010,7 +1046,11 @@ $$('#res-rpe-pills .pill-btn').forEach((btn) => {
 });
 
 // Contrôles de série
-$('btn-start-session').addEventListener('click', () => startSession(false));
+$('btn-start-session').addEventListener('click', () => {
+  unlockSpeech();
+  showSmartLaunchHints();
+  startSession(false);
+});
 
 $('btn-target-pause').addEventListener('pointerdown', (/** @type {PointerEvent} */ e) => {
   e.stopPropagation();
@@ -1027,11 +1067,13 @@ $('btn-target-stop').addEventListener('pointerdown', (/** @type {PointerEvent} *
 $('btn-dash-stop').addEventListener('click', () => endSession());
 
 $('btn-replay').addEventListener('click', () => {
+  unlockSpeech();
   if (AppState.lastRoutineLaunched) startRoutine(AppState.lastRoutineLaunched);
   else startSession(false);
 });
 
 $('btn-level-up').addEventListener('click', () => {
+  unlockSpeech();
   AppState.config.level = Math.min(3, AppState.config.level + 1);
   syncAllConfigControls();
   startSession(false);

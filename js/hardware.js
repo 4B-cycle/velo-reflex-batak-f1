@@ -147,6 +147,17 @@ export function triggerVibrate(pattern) {
   } catch (_) {}
 }
 
+/** Débloque la synthèse vocale sur Chrome Android lors d'un clic utilisateur */
+export function unlockSpeech() {
+  try {
+    if (!("speechSynthesis" in window)) return;
+    const u = new SpeechSynthesisUtterance("");
+    u.lang = "fr-FR";
+    u.volume = 0;
+    window.speechSynthesis.speak(u);
+  } catch (_) {}
+}
+
 /**
  * @param {string} text
  * @param {boolean} [force]

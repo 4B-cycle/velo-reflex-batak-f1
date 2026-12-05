@@ -6,7 +6,7 @@ const WEEKLY_GOAL_KEY = 'veloreflex_weekly_goal_v1';
 const MAX_HISTORY = 25;
 
 /**
- * Calcule moyennes, régularité (± ms), cadence (/min), dérive, stats appareil et Heatmap
+ * Calcule moyennes, régularité (± ms), intervalle médian inter-touches, cadence, dérive & Heatmap
  * @param {any[]} eventsLog
  * @param {number[]} reactionTimes
  * @param {number} [durationSec]
@@ -23,6 +23,16 @@ export function computeAnalytics(eventsLog, reactionTimes, durationSec = 0) {
     const variance = reactionTimes.reduce((acc, v) => acc + Math.pow(v - mean, 2), 0) / reactionTimes.length;
     stdRt = Math.round(Math.sqrt(variance));
   }
+
+  // Intervalle médian entre 2 touches valides (vrai indicateur en Batak Flux Continu)
+  /** @type {number[]} */
+  const interHits = eventsLog
+    .filter((e) => e.action === 'hit' && e.interHitMs > 0)
+    .map((e) => e.interHitMs)
+    .sort((a, b) => a - b);
+  const medianInterHitMs = interHits.length > 0
+    ? interHits[Math.floor(interHits.length / 2)]
+    : 0;
 
   const cadence = durationSec >= 5 && reactionTimes.length > 0
     ? Math.round((reactionTimes.length / durationSec) * 60)
@@ -87,7 +97,7 @@ export function computeAnalytics(eventsLog, reactionTimes, durationSec = 0) {
     }))
     .sort((a, b) => a.zone - b.zone);
 
-  return { avgRt, bestRt, stdRt, cadence, drift, perDevice, perZone };
+  return { avgRt, bestRt, stdRt, medianInterHitMs, cadence, drift, perDevice, perZone };
 }
 
 /**
@@ -132,10 +142,7 @@ export function loadHistory() {
   }
 }
 
-/**
- * Compacte les événements (incluant ping_ms et inter_hit_ms) pour l'export CSV groupé
- * @param {any[]} eventsLog
- */
+/** @param {any[]} eventsLog */
 function compactEvents(eventsLog) {
   return eventsLog.slice(0, 700).map((e) => [
     e.tSec,
@@ -235,10 +242,7 @@ export function getWeeklySummary() {
   };
 }
 
-/**
- * Exporte la dernière séance en CSV (avec ping_ms, inter_hit_ms et perf_mode)
- * @param {any} sessionData
- */
+/** @param {any} sessionData */
 export function exportSessionCSV(sessionData) {
   if (!sessionData || !sessionData.eventsLog || sessionData.eventsLog.length === 0) return;
 
@@ -273,10 +277,7 @@ export function exportSessionCSV(sessionData) {
   triggerCSVDownload([headers.join(','), ...rows].join('\n'), `veloreflex_${sessionData.mode}_${dateStamp()}.csv`);
 }
 
-/**
- * Exporte les X dernières séances (5, 10 ou toutes) dans un seul CSV consolidé
- * @param {number} limit (0 = toutes)
- */
+/** @param {number} limit */
 export function exportMultiSessionsCSV(limit) {
   const history = loadHistory();
   const subset = limit > 0 ? history.slice(0, limit) : history;
@@ -357,9 +358,6 @@ function triggerCSVDownload(content, filename) {
   URL.revokeObjectURL(url);
 }
 
-/* =========================================================================
-   ROUTINES PERSONNALISÉES & GÉNÉRATEUR AGENDA .ICS
-   ========================================================================= */
 /** @returns {any[]} */
 export function loadCustomRoutines() {
   try {

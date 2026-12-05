@@ -1873,3 +1873,43 @@ body.perf-mode .target-grid {
 body.perf-mode .countdown-num {
   animation: none !important;
 }
+
+/* =========================================================
+   SCHÉMAS SVG INTÉGRÉS & ZONE INTERDITE RADIO DS (v15)
+   ========================================================= */
+.mode-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  margin-bottom: 8px;
+}
+
+.mode-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.mode-meta-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: #0f172a;
+  border: 1px solid var(--border);
+  color: #cbd5e1;
+}
+
+.target-zone.zone-forbidden {
+  border-color: var(--red) !important;
+  box-shadow: inset 0 0 0 3px rgba(255, 23, 68, 0.75);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 23, 68, 0.16),
+    rgba(255, 23, 68, 0.16) 10px,
+    transparent 10px,
+    transparent 20px
+  );
+}

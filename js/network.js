@@ -773,6 +773,7 @@ async function handleGuestMessage(msg) {
     case "SIMON_INPUT":
     case "MIRROR_INPUT":
     case "SET_ZONES":
+    case "SET_FORBIDDEN":
       handleLocalDeviceCommand(msg);
       break;
 

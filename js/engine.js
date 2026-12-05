@@ -28,6 +28,22 @@ import {
 } from './target-ui.js';
 import { computeAnalytics, computeBenchmarkScore, saveSessionToHistory } from './storage.js';
 
+import { batakModes } from './modes/batak.js';
+import { decisionModes } from './modes/decision.js';
+import { radiodsModes } from './modes/radiods.js';
+import { spatialModes } from './modes/spatial.js';
+import { specialModes } from './modes/special.js';
+
+/** Registre unifié des 15 modes */
+/** @type {Record<string, any>} */
+const MODE_HANDLERS = {
+  ...batakModes,
+  ...decisionModes,
+  ...radiodsModes,
+  ...spatialModes,
+  ...specialModes
+};
+
 /** @type {((stats: any, isHost: boolean) => void) | null} */
 let onSessionFinished = null;
 
@@ -39,6 +55,10 @@ let lastValidHitAt = 0;
 /** @param {(stats: any, isHost: boolean) => void} cb */
 export function setResultsHandler(cb) {
   onSessionFinished = cb;
+}
+
+function getCurrentModeHandler() {
+  return MODE_HANDLERS[AppState.config.mode] || MODE_HANDLERS.batak;
 }
 
 /**
@@ -77,7 +97,14 @@ function clearGameTimers() {
 
 function getInterStimulusDelay() {
   const cfg = AppState.config;
+  if (cfg.mode === 'nback') {
+    if (cfg.betPace === 'fast') return 450;
+    if (cfg.betPace === 'active') return 700;
+    if (cfg.betPace === 'vigilance') return 1300;
+    return 950;
+  }
   if (cfg.mode === 'bet' || cfg.mode === 'radiods' || cfg.delayMode === 'course') {
+    if (cfg.betPace === 'fast') return 450 + Math.floor(Math.random() * 750);
     if (cfg.betPace === 'active') return 1500 + Math.floor(Math.random() * 2500);
     if (cfg.betPace === 'vigilance') return 3000 + Math.floor(Math.random() * 5000);
     return 2000 + Math.floor(Math.random() * 4000);
@@ -104,6 +131,10 @@ function isLeftTarget(targetId) {
     return devIdx < Math.floor(g.devices.length / 2);
   }
   return zone % 2 === 0;
+}
+
+function getLeftTargets() {
+  return AppState.game.targets.filter((/** @type {string} */ t) => isLeftTarget(t));
 }
 
 /**
@@ -136,6 +167,35 @@ function rebuildLiveTargets() {
   if (!AppState.config.includeHost && g.running) buildHostDashboardGrid();
 }
 
+/** Contexte partagé transmis à chaque module de `js/modes/` */
+function makeModeContext() {
+  return {
+    g: AppState.game,
+    cfg: AppState.config,
+    addGameTimer,
+    scheduleNext,
+    getInterStimulusDelay,
+    broadcastRuleBanner,
+    pickRandomTarget,
+    safeLightTarget,
+    sendToTarget,
+    sendToDevice,
+    clearAllTargetsVisual,
+    updateDashboardCell,
+    syncClockAndHUD,
+    recordEvent,
+    adjustAutoScale,
+    scheduleTrapClear,
+    scheduleTimeout,
+    spawnNextStimulus,
+    finishCurrentSet,
+    endSession,
+    isLeftTarget,
+    getLeftTargets,
+    resetLastValidHitAt: () => { lastValidHitAt = 0; }
+  };
+}
+
 /** @param {string} deviceId */
 export function handleGuestDisconnectedInGame(deviceId) {
   const g = AppState.game;
@@ -156,15 +216,17 @@ export function handleGuestDisconnectedInGame(deviceId) {
     }
   });
 
+  const handler = getCurrentModeHandler();
+  if (typeof handler.onDisconnect === 'function') {
+    handler.onDisconnect(makeModeContext(), deviceId, hadActive);
+    return;
+  }
+
   if (hadActive && !g.inRest && !g.paused) {
-    if (AppState.config.mode === 'batak_flow') {
-      ensureFlowGreens();
-    } else {
-      const stillWaiting = Array.from(g.activeStimuli.values()).some((/** @type {any} */ s) => s.isHitTarget);
-      if (!stillWaiting) {
-        clearAllTargetsVisual();
-        addGameTimer(() => spawnNextStimulus(), 120);
-      }
+    const stillWaiting = Array.from(g.activeStimuli.values()).some((/** @type {any} */ s) => s.isHitTarget);
+    if (!stillWaiting) {
+      clearAllTargetsVisual();
+      addGameTimer(() => spawnNextStimulus(), 120);
     }
   }
 }
@@ -205,7 +267,7 @@ function applyRoutineBlockConfig(block) {
   cfg.goalValue = block.goalValue || 45;
   cfg.sets = block.sets || 1;
   cfg.restSec = block.restSec || 20;
-  cfg.delayMode = block.delayMode || (['bet', 'radiods'].includes(cfg.mode) ? 'course' : 'instant');
+  cfg.delayMode = block.delayMode || (['bet', 'radiods', 'nback'].includes(cfg.mode) ? 'course' : 'instant');
   if (block.betPace) cfg.betPace = block.betPace;
   if (block.noGoMs) cfg.noGoMs = block.noGoMs;
   if (block.breachMs) cfg.breachMs = block.breachMs;
@@ -235,6 +297,8 @@ function initLiveModeParams() {
   g.streakGood = 0;
   g.streakBad = 0;
   g.flowHitsSinceTrapMove = 0;
+  g.warmupPhase2 = false;
+  g.pendingRuleSwitch = false;
   g.switchRule = 'green';
   g.lastSwitchAt = performance.now();
   g.stroopLiveRule = cfg.stroopRule === 'word' ? 'word' : 'color';
@@ -242,6 +306,9 @@ function initLiveModeParams() {
   g.radioRuleUntil = 0;
   g.lastRadioOrderAt = performance.now();
   g.periphNextColor = 'green';
+  g.seqOrder = [];
+  g.seqStep = 0;
+  g.nbackHistory = [];
 }
 
 /** @param {any} routine */
@@ -280,8 +347,8 @@ export async function startSession(isRoutineStart = false) {
     ? AppState.game.routine.blocks.map((/** @type {any} */ b) => b.mode)
     : [cfg.mode];
 
-  if (modesUsed.includes('batak_flow') && AppState.game.targets.length < 3) {
-    showToast('Batak Flux Continu nécessite au moins 3 cases (ou 3 GSM).');
+  if (modesUsed.some((/** @type {string} */ m) => ['batak_flow', 'sequence'].includes(m)) && AppState.game.targets.length < 3) {
+    showToast('Ce mode nécessite au moins 3 cases (ou 3 GSM).');
     return;
   }
 
@@ -369,20 +436,6 @@ export function togglePauseSession() {
   }
 }
 
-function getInitialModeBanner() {
-  const cfg = AppState.config;
-  const g = AppState.game;
-  if (cfg.mode === 'batak_flow') return cfg.level >= 2 ? '⚡ FLUX CONTINU : 2 VERTES (ÉVITE ROUGE)' : '⚡ FLUX CONTINU : 2 VERTES EN 0ms';
-  if (cfg.mode === 'switch') return 'RÈGLE : TOUCHE LE VERT (IGNORE BLEU)';
-  if (cfg.mode === 'radiods') return '📻 RADIO DS : VERT = GO · ÉCOUTE LES ORDRES';
-  if (cfg.mode === 'stroop') return g.stroopLiveRule === 'word' ? 'STROOP : SUIVRE LE MOT' : 'STROOP : SUIVRE LA COULEUR';
-  if (cfg.mode === 'peripheral' && cfg.level === 3) return 'ORDRE IMPOSÉ : VERT PUIS BLEU';
-  if (cfg.mode === 'simon' && cfg.level === 3) return "SIMON INVERSÉ : REFAIS À L'ENVERS !";
-  if (cfg.mode === 'duel') return `DUEL · J1 VERT ${g.duelScores[0]} — ${g.duelScores[1]} BLEU J2`;
-  if (cfg.mode === 'warmup') return 'ÉCHAUFFEMENT · PHASE 1 : BATAK DOUX';
-  return '';
-}
-
 function launchSetCountdown() {
   const g = AppState.game;
   const cfg = AppState.config;
@@ -424,17 +477,16 @@ function beginSetLoop() {
   g.inRest = false;
   g.setValidHits = 0;
   g.setStartTime = performance.now();
-  g.lastSwitchAt = performance.now();
-  g.lastRadioOrderAt = performance.now();
-  g.radioRule = 'normal';
-  g.radioRuleUntil = 0;
   g.announcedTenSec = false;
   lastSentClockKey = '';
   lastValidHitAt = 0;
 
   setNetworkActiveSession(true);
 
-  const banner = getInitialModeBanner();
+  const ctx = makeModeContext();
+  const handler = getCurrentModeHandler();
+  if (typeof handler.onStartSet === 'function') handler.onStartSet(ctx);
+  const banner = typeof handler.getInitialBanner === 'function' ? handler.getInitialBanner(ctx) : '';
 
   AppState.guests.forEach((/** @type {any} */ guest) => {
     sendToDevice(guest.id, {
@@ -464,6 +516,9 @@ function beginSetLoop() {
     showView('view-host-dashboard');
   }
 
+  // Nettoie toute zone interdite résiduelle
+  g.devices.forEach((/** @type {any} */ dev) => sendToDevice(dev.id, { type: 'SET_FORBIDDEN', zones: [] }));
+
   syncClockAndHUD(true);
   if (cfg.perfMode) {
     broadcastGuests({ type: 'CLOCK', timeStr: '🚀 PERF', setInfo: '', speedStr: '' });
@@ -483,35 +538,9 @@ function startSetClockLoop() {
     const now = performance.now();
     const elapsedSec = (now - g.setStartTime) / 1000;
 
-    if (cfg.mode === 'radiods' && g.radioRuleUntil > 0 && now >= g.radioRuleUntil) {
-      g.radioRule = 'normal';
-      g.radioRuleUntil = 0;
-      broadcastRuleBanner('📻 RADIO DS : RETOUR NORMAL (VERT = GO)');
-      speak('Retour règle normale', true);
-    }
-
-    if (cfg.mode === 'switch') {
-      const intervalMs = cfg.level === 1 ? 22000 : cfg.level === 2 ? 16000 : 12000;
-      if (now - g.lastSwitchAt >= intervalMs) {
-        g.lastSwitchAt = now;
-        g.switchRule = g.switchRule === 'green' ? 'blue' : 'green';
-        const txt = g.switchRule === 'green' ? '🔄 BASCULE : TOUCHE LE VERT !' : '🔄 BASCULE : TOUCHE LE BLEU !';
-        broadcastRuleBanner(txt, 'switch');
-        speak(g.switchRule === 'green' ? 'Touche le vert' : 'Touche le bleu');
-      }
-    } else if (cfg.mode === 'stroop' && (cfg.stroopRule === 'mixed' || cfg.level === 3)) {
-      if (now - g.lastSwitchAt >= 18000) {
-        g.lastSwitchAt = now;
-        g.stroopLiveRule = g.stroopLiveRule === 'color' ? 'word' : 'color';
-        const txt = g.stroopLiveRule === 'word' ? '🔄 STROOP : SUIVRE LE MOT !' : '🔄 STROOP : SUIVRE LA COULEUR !';
-        broadcastRuleBanner(txt, 'switch');
-        speak(g.stroopLiveRule === 'word' ? 'Suis le mot' : 'Suis la couleur');
-      }
-    }
-
-    if (cfg.mode === 'warmup' && cfg.goalType === 'time' && elapsedSec >= cfg.goalValue * 0.5 && $('target-rule-banner').textContent.includes('PHASE 1')) {
-      broadcastRuleBanner('ÉCHAUFFEMENT · PHASE 2 : GO / NO-GO DOUX', 'switch');
-      speak('Phase deux, Go No-Go doux');
+    const handler = getCurrentModeHandler();
+    if (typeof handler.onTick === 'function') {
+      handler.onTick(makeModeContext(), now, elapsedSec);
     }
 
     if (cfg.goalType === 'time') {
@@ -537,6 +566,7 @@ function finishCurrentSet() {
   setNetworkActiveSession(false);
   ContactlessSensor.disarm();
   g.activeStimuli.clear();
+  g.devices.forEach((/** @type {any} */ dev) => sendToDevice(dev.id, { type: 'SET_FORBIDDEN', zones: [] }));
   setRuleBanner('');
 
   if (g.currentSet < cfg.sets) {
@@ -722,7 +752,6 @@ function syncClockAndHUD(forceBroadcast) {
 }
 
 /**
- * Enregistre chaque événement avec ping_ms live et inter_hit_ms
  * @param {string} targetId
  * @param {string} color
  * @param {string} action
@@ -755,7 +784,7 @@ function recordEvent(targetId, color, action, reactionMs = 0) {
     color,
     action,
     reactionMs,
-    speedMode: ['bet', 'radiods'].includes(cfg.mode) ? cfg.betPace : cfg.delayMode,
+    speedMode: ['bet', 'radiods', 'nback'].includes(cfg.mode) ? cfg.betPace : cfg.delayMode,
     windowMs: windowMs || 0,
     pingMs: getDevicePingMs(deviceId),
     interHitMs
@@ -786,75 +815,6 @@ function clearAllTargetsVisual(ignoreMisclick = false) {
   g.targets.forEach((/** @type {string} */ t) => updateDashboardCell(t, null));
 }
 
-/* =========================================================================
-   MOTEUR DÉDIÉ : BATAK FLUX CONTINU (2 VERTES PERMANENTES EN 0ms)
-   ========================================================================= */
-/** @param {string | null} [justFreedId] */
-function spawnOneFlowGreen(justFreedId = null) {
-  const g = AppState.game;
-  const cfg = AppState.config;
-  if (!g.running || g.inRest || g.paused) return;
-
-  const busy = Array.from(g.activeStimuli.keys());
-  if (justFreedId) busy.push(justFreedId);
-  const tId = pickRandomTarget(busy);
-  if (!tId || g.activeStimuli.has(tId)) return;
-
-  const stimId = ++g.stimCounter;
-  g.activeStimuli.set(tId, { stimId, color: 'green', isHitTarget: true });
-  if (!safeLightTarget(tId, { type: 'LIGHT', stimId, color: 'green', interactive: true, expectHit: true })) return;
-  updateDashboardCell(tId, 'green');
-
-  const toMs = cfg.timeoutMs > 0 ? cfg.timeoutMs : (cfg.level === 3 ? 1300 : 0);
-  if (toMs > 0) {
-    addGameTimer(() => {
-      const curr = g.activeStimuli.get(tId);
-      if (curr && curr.stimId === stimId) {
-        g.activeStimuli.delete(tId);
-        g.missed += 1;
-        sendToTarget(tId, { type: 'OFF' });
-        updateDashboardCell(tId, null);
-        recordEvent(tId, 'green', 'miss', 0);
-        AudioEngine.miss();
-        syncClockAndHUD(true);
-        spawnOneFlowGreen(tId);
-      }
-    }, toMs);
-  }
-}
-
-function ensureFlowGreens() {
-  const g = AppState.game;
-  const countGreens = () => Array.from(g.activeStimuli.values()).filter((/** @type {any} */ s) => s.color === 'green').length;
-  let safety = 0;
-  while (countGreens() < 2 && g.targets.length > g.activeStimuli.size && safety < 4) {
-    spawnOneFlowGreen(null);
-    safety += 1;
-  }
-}
-
-function placeOrMoveFlowRedTrap() {
-  const g = AppState.game;
-  if (AppState.config.level < 2 || g.targets.length < 4) return;
-
-  Array.from(g.activeStimuli.entries()).forEach(([tId, st]) => {
-    if (st.color === 'red') {
-      g.activeStimuli.delete(tId);
-      sendToTarget(tId, { type: 'OFF' });
-      updateDashboardCell(tId, null);
-    }
-  });
-
-  const busy = Array.from(g.activeStimuli.keys());
-  const redId = pickRandomTarget(busy);
-  if (!redId || g.activeStimuli.has(redId)) return;
-
-  const stimId = ++g.stimCounter;
-  g.activeStimuli.set(redId, { stimId, color: 'red', isHitTarget: false });
-  sendToTarget(redId, { type: 'LIGHT', stimId, color: 'red', interactive: true, expectHit: false });
-  updateDashboardCell(redId, 'red');
-}
-
 function triggerCrashAlert() {
   const g = AppState.game;
   const stimId = ++g.stimCounter;
@@ -868,14 +828,8 @@ function triggerCrashAlert() {
 
   g.devices.forEach((/** @type {any} */ dev) => {
     sendToDevice(dev.id, {
-      type: 'LIGHT',
-      zone: 'all',
-      stimId,
-      color: 'red',
-      interactive: true,
-      expectHit: false,
-      label: 'CHUTE !',
-      sound: 'alarm'
+      type: 'LIGHT', zone: 'all', stimId, color: 'red',
+      interactive: true, expectHit: false, label: 'CHUTE !', sound: 'alarm'
     });
   });
   if (!AppState.config.includeHost) AudioEngine.alarm();
@@ -891,37 +845,6 @@ function triggerCrashAlert() {
       scheduleNext(() => spawnNextStimulus(), getInterStimulusDelay());
     }
   }, 1150);
-}
-
-function maybeTriggerRadioOrder() {
-  const g = AppState.game;
-  const lvl = AppState.config.level;
-  const now = performance.now();
-  if (g.radioRule !== 'normal' || now - g.lastRadioOrderAt < 13000) return;
-  if (Math.random() > 0.38) return;
-
-  g.lastRadioOrderAt = now;
-  /** @type {string[]} */
-  const pool = ['skip_next_green'];
-  if (lvl >= 2) pool.push('invert');
-  if (lvl >= 3 && g.targets.length >= 2) pool.push('no_left');
-
-  const chosen = pool[Math.floor(Math.random() * pool.length)];
-  g.radioRule = chosen;
-
-  if (chosen === 'skip_next_green') {
-    g.radioRuleUntil = now + 15000;
-    broadcastRuleBanner('📻 RADIO DS : IGNORE LE PROCHAIN VERT !', 'switch');
-    speak('Radio : ignore le prochain vert !', true);
-  } else if (chosen === 'invert') {
-    g.radioRuleUntil = now + 11000;
-    broadcastRuleBanner('📻 RADIO DS : INVERSION 11s (ROUGE = GO !)', 'switch');
-    speak('Radio : inversion ! Touche le rouge, ignore le vert !', true);
-  } else if (chosen === 'no_left') {
-    g.radioRuleUntil = now + 12000;
-    broadcastRuleBanner('📻 RADIO DS : INTERDIT À GAUCHE 12s !', 'switch');
-    speak('Radio : ne touche plus le côté gauche !', true);
-  }
 }
 
 function spawnNextStimulus() {
@@ -940,415 +863,25 @@ function spawnNextStimulus() {
   }
 
   g.activeStimuli.clear();
-  const mode = cfg.mode;
-  const lvl = cfg.level;
 
-  const crashEligible = ['batak', 'gonogo', 'bet', 'radiods', 'stroop'].includes(mode);
-  const crashOn = cfg.crashAlert || (mode === 'gonogo' && lvl >= 2);
+  const crashEligible = ['batak', 'gonogo', 'bet', 'radiods', 'stroop'].includes(cfg.mode);
+  const crashOn = cfg.crashAlert || (cfg.mode === 'gonogo' && cfg.level >= 2);
   if (crashOn && crashEligible && performance.now() - g.lastCrashAt > 14000 && Math.random() < 0.08) {
     triggerCrashAlert();
     return;
   }
 
-  if (mode === 'warmup') {
-    const elapsed = (performance.now() - g.setStartTime) / 1000;
-    const isPhase2 = cfg.goalType === 'time' ? elapsed >= cfg.goalValue * 0.5 : g.setValidHits >= Math.floor(cfg.goalValue / 2);
-    const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
-    g.lastTargetId = tId;
-    const isTrap = isPhase2 && Math.random() < (lvl === 3 ? 0.28 : 0.2);
-    const color = isTrap ? 'red' : 'green';
-    const stimId = ++g.stimCounter;
-
-    g.activeStimuli.set(tId, { stimId, color, isHitTarget: !isTrap });
-    if (!safeLightTarget(tId, { type: 'LIGHT', stimId, color, interactive: true, expectHit: !isTrap })) return;
-    updateDashboardCell(tId, color);
-    if (isTrap) scheduleTrapClear(tId, stimId, lvl === 3 ? 1050 : 1300);
-    return;
-  }
-
-  if (mode === 'batak') {
-    const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
-    g.lastTargetId = tId;
-    const isDouble = lvl === 3 && Math.random() < 0.28;
-    const color = isDouble ? 'blue' : 'green';
-    const stimId = ++g.stimCounter;
-
-    g.activeStimuli.set(tId, { stimId, color, isHitTarget: true });
-    if (!safeLightTarget(tId, {
-      type: 'LIGHT',
-      stimId,
-      color,
-      interactive: true,
-      expectHit: true,
-      taps: isDouble ? 2 : 1,
-      label: isDouble ? '2× !' : undefined
-    })) return;
-    updateDashboardCell(tId, color);
-
-    const toMs = cfg.timeoutMs > 0 ? cfg.timeoutMs : (lvl === 2 ? 1100 : lvl === 3 ? (isDouble ? 1100 : 800) : 0);
-    if (toMs > 0) scheduleTimeout(tId, stimId, color, toMs);
-    return;
-  }
-
-  if (mode === 'batak_flow') {
-    if (g.targets.length < 3) { endSession(); return; }
-    clearAllTargetsVisual();
-    ensureFlowGreens();
-    placeOrMoveFlowRedTrap();
-    return;
-  }
-
-  if (mode === 'gonogo') {
-    const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
-    g.lastTargetId = tId;
-    const trapProb = lvl === 1 ? 0.25 : lvl === 2 ? 0.3 : 0.34;
-    const isTrap = Math.random() < trapProb;
-    const color = isTrap ? 'red' : 'green';
-    const stimId = ++g.stimCounter;
-
-    g.activeStimuli.set(tId, { stimId, color, isHitTarget: !isTrap });
-    if (!safeLightTarget(tId, { type: 'LIGHT', stimId, color, interactive: true, expectHit: !isTrap })) return;
-    updateDashboardCell(tId, color);
-
-    if (isTrap) scheduleTrapClear(tId, stimId, g.liveNoGoMs);
-    else if (cfg.timeoutMs > 0) scheduleTimeout(tId, stimId, 'green', cfg.timeoutMs);
-    return;
-  }
-
-  if (mode === 'peripheral') {
-    if (g.targets.length < 2) { endSession(); return; }
-    const tGreen = pickRandomTarget([]);
-    const greenDev = splitTargetId(tGreen).deviceId;
-    const otherDevs = g.targets.filter((/** @type {string} */ t) => splitTargetId(t).deviceId !== greenDev);
-    const tBlue = otherDevs.length > 0
-      ? otherDevs[Math.floor(Math.random() * otherDevs.length)]
-      : pickRandomTarget([tGreen]);
-
-    const stimId = ++g.stimCounter;
-    g.periphNextColor = 'green';
-    g.activeStimuli.set(tGreen, { stimId, color: 'green', isHitTarget: true });
-    g.activeStimuli.set(tBlue, { stimId, color: 'blue', isHitTarget: true });
-
-    if (!safeLightTarget(tGreen, { type: 'LIGHT', stimId, color: 'green', interactive: true, expectHit: true, label: lvl === 3 ? '1·VERT' : undefined })) return;
-    if (!safeLightTarget(tBlue, { type: 'LIGHT', stimId, color: 'blue', interactive: true, expectHit: true, label: lvl === 3 ? '2·BLEU' : undefined })) return;
-    updateDashboardCell(tGreen, 'green');
-    updateDashboardCell(tBlue, 'blue');
-
-    if (lvl >= 2 && g.targets.length >= 3) {
-      const tRed = pickRandomTarget([tGreen, tBlue]);
-      g.activeStimuli.set(tRed, { stimId, color: 'red', isHitTarget: false });
-      sendToTarget(tRed, { type: 'LIGHT', stimId, color: 'red', interactive: true, expectHit: false });
-      updateDashboardCell(tRed, 'red');
-    }
-
-    if (lvl === 3) {
-      addGameTimer(() => {
-        const stillHasValid = Array.from(g.activeStimuli.values()).some((/** @type {any} */ s) => s.stimId === stimId && s.isHitTarget);
-        if (stillHasValid) {
-          g.activeStimuli.clear();
-          g.missed += 1;
-          lastValidHitAt = 0;
-          clearAllTargetsVisual();
-          recordEvent(tGreen, 'green', 'miss', 0);
-          AudioEngine.miss();
-          syncClockAndHUD(true);
-          scheduleNext(() => spawnNextStimulus(), 150);
-        }
-      }, 2200);
-    }
-    return;
-  }
-
-  if (mode === 'breach') {
-    const stimId = ++g.stimCounter;
-    g.targets.forEach((/** @type {string} */ tId) => {
-      g.activeStimuli.set(tId, { stimId, color: 'red', isHitTarget: false });
-      updateDashboardCell(tId, 'red');
-    });
-    g.devices.forEach((/** @type {any} */ dev) => {
-      sendToDevice(dev.id, { type: 'LIGHT', zone: 'all', stimId, color: 'red', interactive: true, expectHit: false, optimisticOff: false, label: dev.zones === 1 ? 'BLOQUÉ' : '✕' });
-    });
-
-    const waitMs = lvl === 3
-      ? 250 + Math.floor(Math.random() * 420)
-      : 420 + Math.floor(Math.random() * 780);
-
-    addGameTimer(() => {
-      const check = g.activeStimuli.values().next().value;
-      if (!check || check.stimId !== stimId || g.targets.length === 0) return;
-
-      const openTarget = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
-      g.lastTargetId = openTarget;
-      const openStimId = ++g.stimCounter;
-
-      const isFake = lvl >= 2 && Math.random() < (lvl === 3 ? 0.28 : 0.22);
-      const gapColor = isFake ? 'yellow' : 'green';
-
-      g.targets.forEach((/** @type {string} */ tId) => {
-        const isGap = tId === openTarget;
-        g.activeStimuli.set(tId, { stimId: openStimId, color: isGap ? gapColor : 'red', isHitTarget: isGap && !isFake });
-      });
-
-      g.devices.forEach((/** @type {any} */ dev) => {
-        /** @type {any[]} */
-        const items = [];
-        for (let z = 0; z < dev.zones; z++) {
-          const tId = `${dev.id}:${z}`;
-          const isGap = tId === openTarget;
-          items.push({
-            zone: z,
-            stimId: openStimId,
-            color: isGap ? gapColor : 'red',
-            interactive: true,
-            expectHit: isGap && !isFake,
-            optimisticOff: false,
-            label: isGap
-              ? (isFake ? (dev.zones === 1 ? 'PIÈGE !' : '!') : (dev.zones === 1 ? 'BRÈCHE !' : 'GO'))
-              : (dev.zones === 1 ? 'BLOQUÉ' : '✕')
-          });
-          updateDashboardCell(tId, isGap ? gapColor : 'red');
-        }
-        sendToDevice(dev.id, { type: 'SET_ZONES', items });
-      });
-
-      addGameTimer(() => {
-        const gap = g.activeStimuli.get(openTarget);
-        if (gap && gap.stimId === openStimId) {
-          g.activeStimuli.clear();
-          if (isFake) {
-            recordEvent(openTarget, 'yellow', 'inhibit', 0);
-            adjustAutoScale(true);
-            AudioEngine.inhibitOk();
-          } else {
-            g.missed += 1;
-            lastValidHitAt = 0;
-            recordEvent(openTarget, 'green', 'miss', 0);
-            adjustAutoScale(false);
-            AudioEngine.miss();
-            syncClockAndHUD(true);
-          }
-          addGameTimer(() => spawnNextStimulus(), lvl === 3 ? 140 : 200);
-        }
-      }, g.liveBreachMs);
-    }, waitMs);
-    return;
-  }
-
-  if (mode === 'bet') {
-    const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
-    g.lastTargetId = tId;
-    const stimId = ++g.stimCounter;
-    const roll = Math.random();
-
-    let color = 'green';
-    let label = 'GO !';
-    let isHitTarget = true;
-
-    if (roll < 0.28) {
-      color = 'red';
-      label = 'STOP !';
-      isHitTarget = false;
-    } else if (lvl >= 2 && roll < 0.5) {
-      if (Math.random() < 0.5) { color = 'green'; label = 'STOP'; isHitTarget = true; }
-      else { color = 'red'; label = 'GO'; isHitTarget = false; }
-    }
-
-    g.activeStimuli.set(tId, { stimId, color, isHitTarget });
-    if (!safeLightTarget(tId, { type: 'LIGHT', stimId, color, label, interactive: true, expectHit: isHitTarget })) return;
-    updateDashboardCell(tId, color);
-
-    if (!isHitTarget) scheduleTrapClear(tId, stimId, g.liveNoGoMs);
-    else scheduleTimeout(tId, stimId, color, cfg.timeoutMs > 0 ? cfg.timeoutMs : 2500);
-    return;
-  }
-
-  if (mode === 'radiods') {
-    maybeTriggerRadioOrder();
-
-    const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
-    g.lastTargetId = tId;
-    const stimId = ++g.stimCounter;
-    const isRed = Math.random() < 0.35;
-    const color = isRed ? 'red' : 'green';
-    let isHitTarget = !isRed;
-
-    if (g.radioRule === 'invert') isHitTarget = isRed;
-    else if (g.radioRule === 'skip_next_green' && !isRed) isHitTarget = false;
-    else if (g.radioRule === 'no_left' && isLeftTarget(tId)) isHitTarget = false;
-
-    const label = color === 'green' ? 'VERT' : 'ROUGE';
-    g.activeStimuli.set(tId, { stimId, color, isHitTarget, consumeSkipGreen: g.radioRule === 'skip_next_green' && !isRed });
-    if (!safeLightTarget(tId, { type: 'LIGHT', stimId, color, label, interactive: true, expectHit: isHitTarget })) return;
-    updateDashboardCell(tId, color);
-
-    if (!isHitTarget) scheduleTrapClear(tId, stimId, g.liveNoGoMs);
-    else scheduleTimeout(tId, stimId, color, cfg.timeoutMs > 0 ? cfg.timeoutMs : 2300);
-    return;
-  }
-
-  if (mode === 'switch') {
-    const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
-    g.lastTargetId = tId;
-    const stimId = ++g.stimCounter;
-    const roll = Math.random();
-
-    let color = 'green';
-    if (lvl === 3 && roll < 0.2) color = 'red';
-    else color = Math.random() < 0.5 ? 'green' : 'blue';
-
-    const isHitTarget = color === g.switchRule;
-    g.activeStimuli.set(tId, { stimId, color, isHitTarget });
-    if (!safeLightTarget(tId, { type: 'LIGHT', stimId, color, interactive: true, expectHit: isHitTarget })) return;
-    updateDashboardCell(tId, color);
-
-    if (!isHitTarget) scheduleTrapClear(tId, stimId, g.liveNoGoMs);
-    else if (lvl >= 2 || cfg.timeoutMs > 0) scheduleTimeout(tId, stimId, color, cfg.timeoutMs > 0 ? cfg.timeoutMs : 1400);
-    return;
-  }
-
-  if (mode === 'stroop') {
-    const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
-    g.lastTargetId = tId;
-    const stimId = ++g.stimCounter;
-
-    const bgGreen = Math.random() < 0.55;
-    const color = bgGreen ? 'green' : 'red';
-    const conflict = Math.random() < 0.68;
-    const word = conflict ? (bgGreen ? 'STOP' : 'GO') : (bgGreen ? 'GO' : 'STOP');
-    const activeRule = (cfg.stroopRule === 'mixed' || lvl === 3) ? g.stroopLiveRule : cfg.stroopRule;
-    const isHitTarget = activeRule === 'word' ? (word === 'GO') : bgGreen;
-
-    g.activeStimuli.set(tId, { stimId, color, isHitTarget });
-    if (!safeLightTarget(tId, { type: 'LIGHT', stimId, color, label: word, interactive: true, expectHit: isHitTarget })) return;
-    updateDashboardCell(tId, color);
-
-    if (!isHitTarget) scheduleTrapClear(tId, stimId, g.liveNoGoMs);
-    else if (cfg.timeoutMs > 0) scheduleTimeout(tId, stimId, color, cfg.timeoutMs);
-    return;
-  }
-
-  if (mode === 'mirror') {
-    if (g.targets.length < 2) { endSession(); return; }
-    const n = g.targets.length;
-    const cueIdx = Math.floor(Math.random() * n);
-    let dir = 1;
-    if (cueIdx === 0) dir = 1;
-    else if (cueIdx === n - 1) dir = -1;
-    else dir = Math.random() < 0.5 ? -1 : 1;
-
-    const isRedTrap = lvl >= 2 && Math.random() < 0.22;
-    const isYellowOpp = !isRedTrap && lvl === 3 && cueIdx > 0 && cueIdx < n - 1 && Math.random() < 0.35;
-
-    const cueTarget = g.targets[cueIdx];
-    const expectedIdx = isYellowOpp ? cueIdx - dir : cueIdx + dir;
-    const expectedTarget = isRedTrap ? null : g.targets[expectedIdx];
-    const arrow = dir === 1 ? '→' : '←';
-    const cueColor = isRedTrap ? 'red' : isYellowOpp ? 'yellow' : 'blue';
-    const stimId = ++g.stimCounter;
-
-    g.targets.forEach((/** @type {string} */ tId) => {
-      g.activeStimuli.set(tId, {
-        stimId,
-        color: tId === cueTarget ? cueColor : 'mirror',
-        isHitTarget: !isRedTrap && tId === expectedTarget
-      });
-    });
-
-    g.devices.forEach((/** @type {any} */ dev) => sendToDevice(dev.id, { type: 'MIRROR_INPUT', zone: 'all', stimId }));
-    g.targets.forEach((/** @type {string} */ t) => updateDashboardCell(t, null));
-
-    if (!safeLightTarget(cueTarget, { type: 'LIGHT', stimId, color: cueColor, interactive: true, expectHit: false, optimisticOff: false, label: arrow })) return;
-    updateDashboardCell(cueTarget, cueColor);
-
-    if (isRedTrap) {
-      addGameTimer(() => {
-        const first = g.activeStimuli.values().next().value;
-        if (first && first.stimId === stimId) {
-          g.activeStimuli.clear();
-          clearAllTargetsVisual();
-          recordEvent(cueTarget, 'red', 'inhibit', 0);
-          AudioEngine.inhibitOk();
-          scheduleNext(() => spawnNextStimulus(), getInterStimulusDelay());
-        }
-      }, g.liveNoGoMs);
-    }
-    return;
-  }
-
-  if (mode === 'simon') {
-    g.simonAccepting = false;
-    g.simonStep = 0;
-    const seqLen = lvl === 1 ? 3 : lvl === 2 ? 4 : (g.simonSuccessCount >= 2 ? 4 : 3);
-    g.simonSeq = [];
-
-    for (let i = 0; i < seqLen; i++) {
-      const prev = i > 0 && g.targets.length > 1 ? [g.simonSeq[i - 1]] : [];
-      g.simonSeq.push(pickRandomTarget(prev));
-    }
-
-    g.devices.forEach((/** @type {any} */ dev) => {
-      sendToDevice(dev.id, { type: 'OFF', zone: 'all', ignoreMisclick: true, label: dev.zones === 1 ? 'OBSERVEZ' : undefined });
-    });
-    g.targets.forEach((/** @type {string} */ t) => updateDashboardCell(t, null));
-
-    const stepMs = lvl >= 2 ? 520 : 660;
-    const litMs = lvl >= 2 ? 320 : 420;
-
-    g.simonSeq.forEach((/** @type {string} */ tId, /** @type {number} */ idx) => {
-      const noteIdx = g.targets.indexOf(tId);
-      addGameTimer(() => {
-        sendToTarget(tId, { type: 'LIGHT', stimId: 0, color: 'blue', interactive: false, ignoreMisclick: true, label: `${idx + 1}`, sound: 'simon', noteIdx });
-        updateDashboardCell(tId, 'blue');
-        if (!cfg.includeHost) AudioEngine.simonNote(noteIdx);
-      }, 280 + idx * stepMs);
-
-      addGameTimer(() => {
-        const dev = g.devices.find((/** @type {any} */ d) => d.id === splitTargetId(tId).deviceId);
-        sendToTarget(tId, { type: 'OFF', ignoreMisclick: true, label: dev && dev.zones === 1 ? 'OBSERVEZ' : undefined });
-        updateDashboardCell(tId, null);
-      }, 280 + idx * stepMs + litMs);
-    });
-
-    addGameTimer(() => {
-      if (lvl === 3) g.simonSeq = [...g.simonSeq].reverse();
-      const stimId = ++g.stimCounter;
-      g.simonAccepting = true;
-      AudioEngine.tick();
-      g.targets.forEach((/** @type {string} */ tId) => g.activeStimuli.set(tId, { stimId, color: 'simon', isHitTarget: true }));
-      g.devices.forEach((/** @type {any} */ dev) => sendToDevice(dev.id, { type: 'SIMON_INPUT', zone: 'all', stimId }));
-    }, 280 + seqLen * stepMs + 110);
-    return;
-  }
-
-  if (mode === 'duel') {
-    if (g.targets.length < 2) { endSession(); return; }
-    const tGreen = pickRandomTarget([]);
-    const tBlue = pickRandomTarget([tGreen]);
-    const stimId = ++g.stimCounter;
-
-    g.activeStimuli.set(tGreen, { stimId, color: 'green', isHitTarget: true, player: 1 });
-    g.activeStimuli.set(tBlue, { stimId, color: 'blue', isHitTarget: true, player: 2 });
-
-    if (!safeLightTarget(tGreen, { type: 'LIGHT', stimId, color: 'green', interactive: true, expectHit: true, label: 'J1' })) return;
-    if (!safeLightTarget(tBlue, { type: 'LIGHT', stimId, color: 'blue', interactive: true, expectHit: true, label: 'J2' })) return;
-    updateDashboardCell(tGreen, 'green');
-    updateDashboardCell(tBlue, 'blue');
-
-    if (lvl >= 2 && g.targets.length >= 3) {
-      const tRed = pickRandomTarget([tGreen, tBlue]);
-      g.activeStimuli.set(tRed, { stimId, color: 'red', isHitTarget: false });
-      sendToTarget(tRed, { type: 'LIGHT', stimId, color: 'red', interactive: true, expectHit: false });
-      updateDashboardCell(tRed, 'red');
-    }
-  }
+  const handler = getCurrentModeHandler();
+  handler.spawn(makeModeContext());
 }
 
 /**
  * @param {string} tId
  * @param {number} stimId
  * @param {number} ms
+ * @param {(() => void)} [onCleared]
  */
-function scheduleTrapClear(tId, stimId, ms) {
+function scheduleTrapClear(tId, stimId, ms, onCleared) {
   addGameTimer(() => {
     const g = AppState.game;
     const curr = g.activeStimuli.get(tId);
@@ -1358,11 +891,7 @@ function scheduleTrapClear(tId, stimId, ms) {
       updateDashboardCell(tId, null);
       recordEvent(tId, curr.color, 'inhibit', 0);
       adjustAutoScale(true);
-      if (curr.consumeSkipGreen) {
-        g.radioRule = 'normal';
-        g.radioRuleUntil = 0;
-        broadcastRuleBanner('📻 RADIO DS : VERT IGNORÉ ✓ (RETOUR NORMAL)');
-      }
+      if (onCleared) onCleared();
       AudioEngine.inhibitOk();
       scheduleNext(() => spawnNextStimulus(), getInterStimulusDelay());
     }
@@ -1436,209 +965,8 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     return;
   }
 
-  if (cfg.mode === 'batak_flow') {
-    g.activeStimuli.delete(targetId);
-    sendToTarget(targetId, { type: 'OFF' });
-    updateDashboardCell(targetId, null);
-
-    if (!stim.isHitTarget) {
-      g.score -= 1;
-      g.errors += 1;
-      recordEvent(targetId, 'red', 'error', msg.reactionMs);
-      if (!cfg.includeHost) AudioEngine.error();
-      syncClockAndHUD(true);
-      addGameTimer(() => placeOrMoveFlowRedTrap(), 320);
-    } else {
-      g.score += 1;
-      g.validHits += 1;
-      g.setValidHits += 1;
-      g.flowHitsSinceTrapMove += 1;
-      g.reactionTimes.push(msg.reactionMs);
-      recordEvent(targetId, 'green', 'hit', msg.reactionMs);
-      if (!cfg.includeHost) AudioEngine.hit();
-      syncClockAndHUD(true);
-
-      if (cfg.goalType === 'hits' && g.setValidHits >= cfg.goalValue) {
-        finishCurrentSet();
-        return;
-      }
-
-      if (cfg.level >= 2 && g.flowHitsSinceTrapMove >= 3) {
-        g.flowHitsSinceTrapMove = 0;
-        placeOrMoveFlowRedTrap();
-      }
-
-      const flowDelay = cfg.delayMode === 'turbo' ? 0 : cfg.delayMode === 'instant' ? 35 : getInterStimulusDelay();
-      scheduleNext(() => spawnOneFlowGreen(targetId), flowDelay);
-    }
-    return;
-  }
-
-  if (cfg.mode === 'duel') {
-    g.activeStimuli.clear();
-    clearAllTargetsVisual();
-    if (stim.isHitTarget) {
-      const pIdx = stim.player === 2 ? 1 : 0;
-      g.duelScores[pIdx] += 1;
-      g.score = Math.max(g.duelScores[0], g.duelScores[1]);
-      g.validHits += 1;
-      g.setValidHits += 1;
-      g.reactionTimes.push(msg.reactionMs);
-      recordEvent(targetId, stim.color, 'hit', msg.reactionMs);
-      sendToTarget(targetId, { type: 'FLASH', color: stim.color, duration: 160, label: '+1 !' });
-      broadcastRuleBanner(`DUEL · J1 VERT ${g.duelScores[0]} — ${g.duelScores[1]} BLEU J2`);
-    } else {
-      g.errors += 1;
-      recordEvent(targetId, 'red', 'error', msg.reactionMs);
-      sendToTarget(targetId, { type: 'FLASH', color: 'red', duration: 220, label: '✕', sound: 'error' });
-    }
-    syncClockAndHUD(true);
-    addGameTimer(() => spawnNextStimulus(), 220);
-    return;
-  }
-
-  if (cfg.mode === 'simon') {
-    if (!g.simonAccepting) return;
-    const expectedTarget = g.simonSeq[g.simonStep];
-
-    if (targetId === expectedTarget) {
-      g.score += 1;
-      g.validHits += 1;
-      g.setValidHits += 1;
-      g.reactionTimes.push(msg.reactionMs);
-      recordEvent(targetId, 'blue', 'hit', msg.reactionMs);
-      g.simonStep += 1;
-
-      const noteIdx = g.targets.indexOf(targetId);
-      const finishedSeq = g.simonStep >= g.simonSeq.length;
-
-      sendToTarget(targetId, {
-        type: 'FLASH',
-        color: 'green',
-        duration: 180,
-        label: '✓',
-        sound: 'simon',
-        noteIdx,
-        rearmStimId: finishedSeq ? 0 : stim.stimId
-      });
-      updateDashboardCell(targetId, 'green');
-      addGameTimer(() => updateDashboardCell(targetId, null), 180);
-
-      if (finishedSeq) {
-        g.simonAccepting = false;
-        g.simonSuccessCount += 1;
-        g.devices.forEach((/** @type {any} */ dev) => sendToDevice(dev.id, { type: 'OFF', zone: 'all', ignoreMisclick: true, label: dev.zones === 1 ? 'BRAVO !' : undefined }));
-        syncClockAndHUD(true);
-        addGameTimer(() => spawnNextStimulus(), 460);
-      } else {
-        syncClockAndHUD(true);
-      }
-    } else {
-      g.simonAccepting = false;
-      g.errors += 1;
-      recordEvent(targetId, 'red', 'error', msg.reactionMs);
-      clearAllTargetsVisual(true);
-      sendToTarget(targetId, { type: 'FLASH', color: 'red', duration: 340, label: '✕', sound: 'error' });
-      if (!cfg.includeHost) AudioEngine.error();
-      syncClockAndHUD(true);
-      addGameTimer(() => spawnNextStimulus(), 540);
-    }
-    return;
-  }
-
-  if (cfg.mode === 'peripheral') {
-    const wrongOrder = cfg.level === 3 && stim.isHitTarget && stim.color !== g.periphNextColor;
-    if (!stim.isHitTarget || wrongOrder) {
-      g.activeStimuli.clear();
-      clearAllTargetsVisual();
-      g.score -= 1;
-      g.errors += 1;
-      recordEvent(targetId, stim.color, 'error', msg.reactionMs);
-      sendToTarget(targetId, { type: 'FLASH', color: 'red', duration: 220, label: wrongOrder ? 'VERT D’ABORD' : '✕', sound: 'error' });
-      if (!cfg.includeHost) AudioEngine.error();
-      syncClockAndHUD(true);
-      addGameTimer(() => spawnNextStimulus(), 280);
-      return;
-    }
-
-    g.activeStimuli.delete(targetId);
-    sendToTarget(targetId, { type: 'OFF' });
-    updateDashboardCell(targetId, null);
-    g.score += 1;
-    g.validHits += 1;
-    g.setValidHits += 1;
-    g.reactionTimes.push(msg.reactionMs);
-    recordEvent(targetId, stim.color, 'hit', msg.reactionMs);
-    if (cfg.level === 3 && stim.color === 'green') g.periphNextColor = 'blue';
-    if (!cfg.includeHost) AudioEngine.hit();
-    syncClockAndHUD(true);
-
-    const remainingValid = Array.from(g.activeStimuli.values()).some((/** @type {any} */ s) => s.isHitTarget);
-    if (!remainingValid) {
-      g.activeStimuli.clear();
-      clearAllTargetsVisual();
-      scheduleNext(() => spawnNextStimulus(), getInterStimulusDelay());
-    }
-    return;
-  }
-
-  if (cfg.mode === 'mirror' || cfg.mode === 'breach') {
-    g.activeStimuli.clear();
-    clearAllTargetsVisual();
-
-    if (stim.isHitTarget) {
-      g.score += 1;
-      g.validHits += 1;
-      g.setValidHits += 1;
-      g.reactionTimes.push(msg.reactionMs);
-      recordEvent(targetId, stim.color, 'hit', msg.reactionMs);
-      adjustAutoScale(true);
-      sendToTarget(targetId, { type: 'FLASH', color: 'green', duration: 140, label: '✓' });
-      if (!cfg.includeHost) AudioEngine.hit();
-    } else {
-      g.score -= 1;
-      g.errors += 1;
-      recordEvent(targetId, stim.color, 'error', msg.reactionMs);
-      adjustAutoScale(false);
-      sendToTarget(targetId, { type: 'FLASH', color: 'red', duration: 240, label: '✕', sound: 'error' });
-      if (!cfg.includeHost) AudioEngine.error();
-    }
-    syncClockAndHUD(true);
-    const nextMs = cfg.mode === 'breach'
-      ? (cfg.level === 3 ? 150 : 190)
-      : Math.max(cfg.delayMode === 'turbo' ? 140 : 210, getInterStimulusDelay());
-    addGameTimer(() => spawnNextStimulus(), nextMs);
-    return;
-  }
-
-  g.activeStimuli.delete(targetId);
-  sendToTarget(targetId, { type: 'OFF' });
-  updateDashboardCell(targetId, null);
-
-  if (!stim.isHitTarget) {
-    g.score -= 1;
-    g.errors += 1;
-    recordEvent(targetId, stim.color, 'error', msg.reactionMs);
-    adjustAutoScale(false);
-    if (stim.consumeSkipGreen) {
-      g.radioRule = 'normal';
-      g.radioRuleUntil = 0;
-      broadcastRuleBanner('📻 RADIO DS : FALLAIT IGNORER ! (RETOUR NORMAL)');
-    }
-    if (!cfg.includeHost) AudioEngine.error();
-    syncClockAndHUD(true);
-    addGameTimer(() => spawnNextStimulus(), Math.max(220, getInterStimulusDelay()));
-  } else {
-    g.score += 1;
-    g.validHits += 1;
-    g.setValidHits += 1;
-    g.reactionTimes.push(msg.reactionMs);
-    recordEvent(targetId, stim.color, 'hit', msg.reactionMs);
-    adjustAutoScale(true);
-    if (!cfg.includeHost) AudioEngine.hit();
-    syncClockAndHUD(true);
-    scheduleNext(() => spawnNextStimulus(), getInterStimulusDelay());
-  }
+  const handler = getCurrentModeHandler();
+  handler.onHit(makeModeContext(), targetId, stim, msg);
 }
 
 export function endSession() {
@@ -1649,6 +977,7 @@ export function endSession() {
   g.inRest = false;
   clearGameTimers();
   setNetworkActiveSession(false);
+  g.devices.forEach((/** @type {any} */ dev) => sendToDevice(dev.id, { type: 'SET_FORBIDDEN', zones: [] }));
   setPauseOverlay(false, true);
   setRuleBanner('');
   ContactlessSensor.disarm();
@@ -1659,7 +988,7 @@ export function endSession() {
   const benchScore = isBench ? computeBenchmarkScore(g.validHits, analytics.avgRt, g.errors, g.missed) : 0;
 
   const label = g.routine ? g.routine.name : `${MODE_META[AppState.config.mode].label} N${AppState.config.level}`;
-  const speedMode = ['bet', 'radiods'].includes(AppState.config.mode) ? AppState.config.betPace : AppState.config.delayMode;
+  const speedMode = ['bet', 'radiods', 'nback'].includes(AppState.config.mode) ? AppState.config.betPace : AppState.config.delayMode;
 
   const stats = {
     mode: isBench ? 'benchmark' : g.routine ? 'routine' : AppState.config.mode,
@@ -1675,6 +1004,7 @@ export function endSession() {
     avgRt: analytics.avgRt,
     bestRt: analytics.bestRt,
     stdRt: analytics.stdRt,
+    medianInterHitMs: analytics.medianInterHitMs,
     cadence: analytics.cadence,
     drift: analytics.drift,
     perDevice: analytics.perDevice,
