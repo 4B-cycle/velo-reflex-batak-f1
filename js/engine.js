@@ -17,6 +17,7 @@ import {
   setNetworkActiveSession
 } from './network.js';
 import {
+  applyPerfMode,
   applySoftMode,
   buildLocalTargetGrid,
   renderCountdownScreen,
@@ -33,7 +34,6 @@ let onSessionFinished = null;
 /** @type {string} */
 let lastSentClockKey = '';
 
-/** Horodatage de la dernière touche valide (pour calculer inter_hit_ms dans le CSV) */
 let lastValidHitAt = 0;
 
 /** @param {(stats: any, isHost: boolean) => void} cb */
@@ -185,9 +185,13 @@ export function handleGuestReconnectedInGame(deviceId) {
       name: guest.name,
       banner: $('target-rule-banner').textContent || '',
       softMode: AppState.config.softMode,
+      perfMode: AppState.config.perfMode,
       centerDot: AppState.config.centerDot
     });
     if (g.paused) sendToDevice(deviceId, { type: 'PAUSED' });
+    if (AppState.config.perfMode) {
+      sendToDevice(deviceId, { type: 'CLOCK', timeStr: '🚀 PERF', setInfo: '', speedStr: '' });
+    }
     syncClockAndHUD(true);
   }
 }
@@ -301,6 +305,7 @@ export async function startSession(isRoutineStart = false) {
   setPauseOverlay(false, true);
   setRuleBanner('');
   applySoftMode(cfg.softMode);
+  applyPerfMode(cfg.perfMode);
   lastSentClockKey = '';
   lastValidHitAt = 0;
 
@@ -353,7 +358,7 @@ export function togglePauseSession() {
     g.lastSwitchAt += delta;
     g.lastRadioOrderAt += delta;
     if (g.radioRuleUntil > 0) g.radioRuleUntil += delta;
-    lastValidHitAt = 0; // Évite de compter la durée de pause dans inter_hit_ms
+    lastValidHitAt = 0;
     g.paused = false;
     setPauseOverlay(false, true);
     broadcastGuests({ type: 'RESUMED' });
@@ -386,7 +391,6 @@ function launchSetCountdown() {
   const sub = cfg.sets > 1 ? `${blockTag}SÉRIE ${g.currentSet}/${cfg.sets}` : `${blockTag}${modeLbl}`;
   const hint = `Niveau ${cfg.level} · ${MODE_META[cfg.mode].levels[cfg.level - 1]}`;
 
-  // Réveille les puces Wi-Fi dès le décompte
   setNetworkActiveSession(true);
 
   const steps = cfg.fastCountdown ? ['2', '1', 'GO!'] : ['3', '2', '1', 'GO!'];
@@ -439,6 +443,7 @@ function beginSetLoop() {
       name: guest.name,
       banner,
       softMode: cfg.softMode,
+      perfMode: cfg.perfMode,
       centerDot: cfg.centerDot
     });
   });
@@ -460,6 +465,9 @@ function beginSetLoop() {
   }
 
   syncClockAndHUD(true);
+  if (cfg.perfMode) {
+    broadcastGuests({ type: 'CLOCK', timeStr: '🚀 PERF', setInfo: '', speedStr: '' });
+  }
   startSetClockLoop();
 
   addGameTimer(() => spawnNextStimulus(), AppState.guests.size > 0 ? 150 : 40);
@@ -704,10 +712,12 @@ function syncClockAndHUD(forceBroadcast) {
     updateTargetClockHUD(timeStr, setInfo, g.score, g.errors, speedStr);
   }
 
-  const key = `${timeStr}|${setInfo}|${speedStr}`;
-  if (forceBroadcast || key !== lastSentClockKey) {
-    lastSentClockKey = key;
-    broadcastGuests({ type: 'CLOCK', timeStr, setInfo, speedStr });
+  if (!cfg.perfMode) {
+    const key = `${timeStr}|${setInfo}|${speedStr}`;
+    if (forceBroadcast || key !== lastSentClockKey) {
+      lastSentClockKey = key;
+      broadcastGuests({ type: 'CLOCK', timeStr, setInfo, speedStr });
+    }
   }
 }
 
@@ -875,6 +885,8 @@ function triggerCrashAlert() {
     if (first && first.stimId === stimId) {
       g.activeStimuli.clear();
       clearAllTargetsVisual();
+      if (g.targets[0]) recordEvent(g.targets[0], 'red', 'inhibit', 0);
+      lastValidHitAt = 0;
       AudioEngine.inhibitOk();
       scheduleNext(() => spawnNextStimulus(), getInterStimulusDelay());
     }
@@ -1035,6 +1047,7 @@ function spawnNextStimulus() {
         if (stillHasValid) {
           g.activeStimuli.clear();
           g.missed += 1;
+          lastValidHitAt = 0;
           clearAllTargetsVisual();
           recordEvent(tGreen, 'green', 'miss', 0);
           AudioEngine.miss();
@@ -1108,6 +1121,7 @@ function spawnNextStimulus() {
             AudioEngine.inhibitOk();
           } else {
             g.missed += 1;
+            lastValidHitAt = 0;
             recordEvent(openTarget, 'green', 'miss', 0);
             adjustAutoScale(false);
             AudioEngine.miss();
@@ -1368,6 +1382,7 @@ function scheduleTimeout(tId, stimId, color, ms) {
     if (curr && curr.stimId === stimId) {
       g.activeStimuli.delete(tId);
       g.missed += 1;
+      lastValidHitAt = 0;
       sendToTarget(tId, { type: 'OFF' });
       updateDashboardCell(tId, null);
       recordEvent(tId, color, 'miss', 0);
@@ -1412,6 +1427,7 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     g.activeStimuli.clear();
     g.score -= 2;
     g.errors += 1;
+    lastValidHitAt = 0;
     recordEvent(targetId, 'red', 'error', msg.reactionMs);
     clearAllTargetsVisual();
     if (!cfg.includeHost) AudioEngine.error();
@@ -1649,6 +1665,7 @@ export function endSession() {
     mode: isBench ? 'benchmark' : g.routine ? 'routine' : AppState.config.mode,
     level: AppState.config.level,
     speedMode,
+    perfMode: !!AppState.config.perfMode,
     modeName: `${label} (${g.targets.length}c)`,
     score: g.score,
     validHits: g.validHits,

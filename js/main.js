@@ -21,7 +21,7 @@ import {
   syncAllGuestsConfig,
   syncGuestConfig
 } from './network.js';
-import { applySoftMode, setHitHandler } from './target-ui.js';
+import { applyPerfMode, applySoftMode, setHitHandler } from './target-ui.js';
 import {
   endSession,
   handleGuestDisconnectedInGame,
@@ -79,9 +79,10 @@ function updateFooterSummary() {
   const goalStr = cfg.goalType === 'time' ? formatClock(cfg.goalValue) : `${cfg.goalValue}🎯`;
   const setsStr = cfg.sets > 1 ? `${cfg.sets}×` : '';
   const turboTag = cfg.delayMode === 'turbo' && !['bet', 'radiods', 'warmup', 'simon'].includes(cfg.mode) ? ' · ⚡0ms' : '';
+  const perfTag = cfg.perfMode ? ' · 🚀' : '';
   const modeShort = MODE_META[cfg.mode].label.replace(/^\d+[a-z]?\.\s*/, '');
 
-  $('footer-summary').textContent = `${modeShort} · N${cfg.level}${turboTag} · ${setsStr}${goalStr} · ${totalTargets}c`;
+  $('footer-summary').textContent = `${modeShort} · N${cfg.level}${turboTag}${perfTag} · ${setsStr}${goalStr} · ${totalTargets}c`;
   $('tab-gsm-count').textContent = String(devices.length);
   $('total-targets-badge').textContent = `${totalTargets} cible${totalTargets > 1 ? 's' : ''} (${devices.length} GSM)`;
 }
@@ -90,7 +91,6 @@ function updateFooterSummary() {
    2. LISTE DES APPAREILS (NOM, PING LIVE ms, ORDRE ↑/↓, FLASH, SUPPR, CASES)
    ========================================================================= */
 /**
- * Met à jour uniquement le badge de ping d'un GSM sans recréer le DOM
  * @param {string} id
  * @param {number} rtt
  */
@@ -135,7 +135,6 @@ function renderHostDevicesList() {
     });
     top.appendChild(nameInput);
 
-    // Badge de latence (Ping ms) pour repérer un GSM lent ou en 4G
     if (!dev.isHost) {
       const ping = document.createElement('span');
       ping.id = `ping-badge-${dev.id}`;
@@ -262,6 +261,7 @@ function applyPresetConfig(preset) {
     }
   }
   applySoftMode(AppState.config.softMode);
+  applyPerfMode(AppState.config.perfMode);
   syncAllConfigControls();
   renderHostDevicesList();
   switchLobbyTab('mode');
@@ -298,6 +298,7 @@ function syncAllConfigControls() {
   /** @type {HTMLInputElement} */ ($('chk-center-dot')).checked = !!cfg.centerDot;
   /** @type {HTMLInputElement} */ ($('chk-fast-cd')).checked = !!cfg.fastCountdown;
   /** @type {HTMLInputElement} */ ($('chk-soft-mode')).checked = !!cfg.softMode;
+  /** @type {HTMLInputElement} */ ($('chk-perf-mode')).checked = !!cfg.perfMode;
   /** @type {HTMLInputElement} */ ($('chk-include-host')).checked = !!cfg.includeHost;
   /** @type {HTMLInputElement} */ ($('chk-contactless')).checked = !!cfg.contactless;
   /** @type {HTMLInputElement} */ ($('chk-sensory')).checked = !!cfg.sensory;
@@ -375,13 +376,11 @@ function renderResultsView(stats, isHost) {
     benchBanner.classList.add('hidden');
   }
 
-  // Bouton raccourci Niveau +1 si applicable
   const canLevelUp = isHost && !stats.isBenchmark && stats.mode !== 'routine' && (stats.level || AppState.config.level) < 3;
   const lvlBtn = $('btn-level-up');
   lvlBtn.classList.toggle('hidden', !canLevelUp);
   if (canLevelUp) lvlBtn.textContent = `⬆ Passer N${(stats.level || AppState.config.level) + 1}`;
 
-  // Verdict local du Coach
   const verdictEl = $('res-coach-verdict');
   const verdictLines = buildPostSessionVerdict(stats);
   if (verdictLines.length > 0) {
@@ -396,7 +395,6 @@ function renderResultsView(stats, isHost) {
   $('res-ai-debrief-box').classList.add('hidden');
   $('res-ai-debrief-box').innerHTML = '';
 
-  // Heatmap visuelle
   const hmCard = $('res-heatmap-card');
   const hmGrid = $('res-heatmap-grid');
   hmGrid.innerHTML = '';
@@ -960,6 +958,14 @@ $('chk-soft-mode').addEventListener('change', (/** @type {Event} */ e) => {
   AppState.config.softMode = /** @type {HTMLInputElement} */ (e.target).checked;
   applySoftMode(AppState.config.softMode);
   syncAllGuestsConfig();
+});
+
+$('chk-perf-mode').addEventListener('change', (/** @type {Event} */ e) => {
+  AppState.config.perfMode = /** @type {HTMLInputElement} */ (e.target).checked;
+  applyPerfMode(AppState.config.perfMode);
+  syncAllGuestsConfig();
+  updateFooterSummary();
+  if (AppState.config.perfMode) showToast('🚀 Mode Perf activé (keep-alive 75 ms)');
 });
 
 $('chk-include-host').addEventListener('change', (/** @type {Event} */ e) => {

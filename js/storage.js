@@ -236,18 +236,19 @@ export function getWeeklySummary() {
 }
 
 /**
- * Exporte la dernière séance en CSV (avec ping_ms et inter_hit_ms)
+ * Exporte la dernière séance en CSV (avec ping_ms, inter_hit_ms et perf_mode)
  * @param {any} sessionData
  */
 export function exportSessionCSV(sessionData) {
   if (!sessionData || !sessionData.eventsLog || sessionData.eventsLog.length === 0) return;
 
-  const headers = ['date', 'mode', 'niveau', 'vitesse', 'contexte', 'rpe', 'timestamp_s', 'serie', 'appareil', 'case', 'couleur', 'action', 'reaction_ms', 'fenetre_ms', 'ping_ms', 'inter_hit_ms'];
+  const headers = ['date', 'mode', 'niveau', 'vitesse', 'contexte', 'rpe', 'timestamp_s', 'serie', 'appareil', 'case', 'couleur', 'action', 'reaction_ms', 'fenetre_ms', 'ping_ms', 'inter_hit_ms', 'perf_mode'];
   const dt = new Date().toISOString().slice(0, 16).replace('T', ' ');
   const ctx = String(sessionData.context || '').replace(/"/g, '""');
   const rpe = sessionData.rpe || '';
   const lvl = sessionData.level || 2;
   const spd = sessionData.speedMode || '';
+  const perf = sessionData.perfMode ? 1 : 0;
 
   const rows = sessionData.eventsLog.map((/** @type {any} */ e) => [
     `"${dt}"`,
@@ -265,7 +266,8 @@ export function exportSessionCSV(sessionData) {
     e.reactionMs || '',
     e.windowMs || '',
     e.pingMs !== undefined ? e.pingMs : '',
-    e.interHitMs || ''
+    e.interHitMs || '',
+    perf
   ].join(','));
 
   triggerCSVDownload([headers.join(','), ...rows].join('\n'), `veloreflex_${sessionData.mode}_${dateStamp()}.csv`);
@@ -280,7 +282,7 @@ export function exportMultiSessionsCSV(limit) {
   const subset = limit > 0 ? history.slice(0, limit) : history;
   if (subset.length === 0) return 0;
 
-  const headers = ['session_id', 'date', 'mode', 'mode_nom', 'niveau', 'vitesse', 'score', 'misclicks', 'std_ms', 'contexte', 'rpe', 'timestamp_s', 'serie', 'appareil', 'case', 'couleur', 'action', 'reaction_ms', 'fenetre_ms', 'ping_ms', 'inter_hit_ms'];
+  const headers = ['session_id', 'date', 'mode', 'mode_nom', 'niveau', 'vitesse', 'score', 'misclicks', 'std_ms', 'contexte', 'rpe', 'timestamp_s', 'serie', 'appareil', 'case', 'couleur', 'action', 'reaction_ms', 'fenetre_ms', 'ping_ms', 'inter_hit_ms', 'perf_mode'];
   /** @type {string[]} */
   const rows = [];
 
@@ -292,6 +294,7 @@ export function exportMultiSessionsCSV(limit) {
     const spd = h.speedMode || '';
     const mis = h.misclicks || 0;
     const std = h.stdRt || '';
+    const perf = h.perfMode ? 1 : 0;
 
     if (Array.isArray(h.ev) && h.ev.length > 0) {
       h.ev.forEach((/** @type {any[]} */ row) => {
@@ -316,13 +319,14 @@ export function exportMultiSessionsCSV(limit) {
           row[6] || '',
           row[8] || '',
           row[9] !== undefined ? row[9] : '',
-          row[10] || ''
+          row[10] || '',
+          perf
         ].join(','));
       });
     } else {
       rows.push([
         h.id || '', `"${dt}"`, h.mode, `"${mName}"`, lvl, spd, h.score, mis, std, `"${ctx}"`, h.rpe || '',
-        h.duration || '', 1, '"Resume"', 0, '', 'summary', h.avgRt || '', '', '', ''
+        h.duration || '', 1, '"Resume"', 0, '', 'summary', h.avgRt || '', '', '', '', perf
       ].join(','));
     }
   });
