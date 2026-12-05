@@ -1,6 +1,9 @@
 import { $, AppState, showToast } from "./state.js";
 
 const CAM_SENS_KEY = "veloreflex_cam_sens_v1";
+const CAM_W = 32;
+const CAM_H = 24;
+const CAM_PIXELS = CAM_W * CAM_H;
 
 export const AudioEngine = {
   /** @type {AudioContext | null} */
@@ -190,16 +193,35 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+/* =========================================================================
+   CAMÉRA SANS CONTACT HAUTE RÉACTIVITÉ (v14)
+   - Sync capteur requestVideoFrameCallback + demande 60 ips
+   - Armement 55 ms (au lieu de 220 ms) avec anti-rebond si même GSM
+   - Mouvement inter-trames centré sur la moyenne (immunisé aux reflets verts)
+   ========================================================================= */
 export const ContactlessSensor = {
   /** @type {MediaStream | null} */
   stream: null,
   running: false,
   armed: false,
   calibrating: false,
-  /** @type {Uint8Array | null} */
-  refData: null,
   /** @type {number | null} */
   rafId: null,
+  /** @type {number | null} */
+  vfcId: null,
+  /** @type {any} */
+  armTimer: null,
+  lastTriggerAt: 0,
+
+  /** Buffers pré-alloués (zéro GC pendant les séries) */
+  bufCurr: new Uint8Array(CAM_PIXELS),
+  bufPrev: new Uint8Array(CAM_PIXELS),
+  bufRef: new Uint8Array(CAM_PIXELS),
+  prevMean: 0,
+  refMean: 0,
+  hasPrev: false,
+  hasRef: false,
+
   /** @type {(() => void) | null} */
   onTrigger: null,
   /** @type {((score: number, threshold: number, hit: boolean) => void) | null} */
@@ -225,7 +247,8 @@ export const ContactlessSensor = {
   },
 
   getThreshold() {
-    return Math.round(43 - this.sensitivity * 3.2);
+    // sens 1 -> 37 (strict) | sens 6 -> 22 | sens 8 -> 16 (très réactif) | sens 10 -> 10
+    return Math.round(40 - this.sensitivity * 3);
   },
 
   async enable() {
@@ -243,6 +266,7 @@ export const ContactlessSensor = {
           facingMode: "user",
           width: { ideal: 160 },
           height: { ideal: 120 },
+          frameRate: { ideal: 60, min: 30 },
         },
         audio: false,
       });
@@ -250,7 +274,9 @@ export const ContactlessSensor = {
       await video.play();
       this.ctx = canvas.getContext("2d", { willReadFrequently: true });
       this.running = true;
-      this.loop();
+      this.hasPrev = false;
+      this.hasRef = false;
+      this.scheduleFrame();
       return true;
     } catch (_) {
       showToast("Accès caméra refusé ou indisponible");
@@ -260,10 +286,27 @@ export const ContactlessSensor = {
 
   disable() {
     this.running = false;
-    this.armed = false;
+    this.disarm();
     this.calibrating = false;
     this.onCalLevel = null;
-    if (this.rafId) cancelAnimationFrame(this.rafId);
+    this.hasPrev = false;
+    this.hasRef = false;
+
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    const video = /** @type {any} */ ($("cam-video"));
+    if (
+      this.vfcId !== null &&
+      video &&
+      typeof video.cancelVideoFrameCallback === "function"
+    ) {
+      try {
+        video.cancelVideoFrameCallback(this.vfcId);
+      } catch (_) {}
+      this.vfcId = null;
+    }
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());
       this.stream = null;
@@ -276,14 +319,12 @@ export const ContactlessSensor = {
     if (!ok) return false;
     this.calibrating = true;
     this.onCalLevel = cb;
-    setTimeout(() => {
-      this.refData = this.captureLuma();
-    }, 250);
+    setTimeout(() => this.captureReference(), 160);
     return true;
   },
 
   rezeroCalibration() {
-    this.refData = this.captureLuma();
+    this.captureReference();
   },
 
   stopCalibration() {
@@ -292,65 +333,144 @@ export const ContactlessSensor = {
     if (!AppState.config.contactless) this.disable();
   },
 
+  captureReference() {
+    const mean = this.captureInto(this.bufRef);
+    if (mean >= 0) {
+      this.refMean = mean;
+      this.hasRef = true;
+      this.bufPrev.set(this.bufRef);
+      this.prevMean = mean;
+      this.hasPrev = true;
+    }
+  },
+
   /** @param {() => void} callback */
   arm(callback) {
+    clearTimeout(this.armTimer);
+    this.armTimer = null;
     this.armed = false;
-    this.refData = null;
+    this.hasRef = false;
     this.onTrigger = callback;
     if (!this.running) return;
-    setTimeout(() => {
+
+    // 55 ms suffisent à absorber le flash écran (140 ms si ce même GSM vient juste d'être touché)
+    const settleMs = performance.now() - this.lastTriggerAt < 250 ? 140 : 55;
+    this.armTimer = setTimeout(() => {
+      this.armTimer = null;
       if (!this.running || !this.onTrigger) return;
-      this.refData = this.captureLuma();
+      this.captureReference();
       this.armed = true;
-    }, 220);
+    }, settleMs);
   },
 
   disarm() {
+    clearTimeout(this.armTimer);
+    this.armTimer = null;
     this.armed = false;
     this.onTrigger = null;
-    this.refData = null;
+    this.hasRef = false;
   },
 
-  captureLuma() {
+  /**
+   * Capture la luminance dans un buffer pré-alloué et retourne la moyenne (ou -1 si non prêt)
+   * @param {Uint8Array} target
+   * @returns {number}
+   */
+  captureInto(target) {
     const video = /** @type {HTMLVideoElement} */ ($("cam-video"));
-    if (!this.ctx || video.readyState < 2) return null;
-    this.ctx.drawImage(video, 0, 0, 32, 24);
-    const img = this.ctx.getImageData(0, 0, 32, 24).data;
-    const luma = new Uint8Array(32 * 24);
+    if (!this.ctx || video.readyState < 2) return -1;
+    this.ctx.drawImage(video, 0, 0, CAM_W, CAM_H);
+    const img = this.ctx.getImageData(0, 0, CAM_W, CAM_H).data;
+    let sum = 0;
     for (let i = 0, j = 0; i < img.length; i += 4, j++) {
-      luma[j] = (img[i] * 77 + img[i + 1] * 150 + img[i + 2] * 29) >> 8;
+      const y = (img[i] * 77 + img[i + 1] * 150 + img[i + 2] * 29) >> 8;
+      target[j] = y;
+      sum += y;
     }
-    return luma;
+    return sum / CAM_PIXELS;
   },
 
-  loop() {
+  scheduleFrame() {
     if (!this.running) return;
-    if ((this.armed || this.calibrating) && this.refData) {
-      const curr = this.captureLuma();
-      if (curr) {
-        let diffSum = 0;
-        let currMean = 0;
-        let refMean = 0;
-        for (let i = 0; i < curr.length; i++) {
-          diffSum += Math.abs(curr[i] - this.refData[i]);
-          currMean += curr[i];
-          refMean += this.refData[i];
-        }
-        const mad = diffSum / curr.length;
-        const darkDrop = (refMean - currMean) / curr.length;
-        const score = Math.max(mad, darkDrop * 1.1);
-        const threshold = this.getThreshold();
-        const hit = score > threshold;
-
-        if (this.calibrating && this.onCalLevel) {
-          this.onCalLevel(score, threshold, hit);
-        } else if (this.armed && hit && this.onTrigger) {
-          const cb = this.onTrigger;
-          this.disarm();
-          cb();
-        }
-      }
+    const video = /** @type {any} */ ($("cam-video"));
+    if (video && typeof video.requestVideoFrameCallback === "function") {
+      this.vfcId = video.requestVideoFrameCallback(() => {
+        this.vfcId = null;
+        this.processFrame();
+        this.scheduleFrame();
+      });
+    } else {
+      this.rafId = requestAnimationFrame(() => {
+        this.rafId = null;
+        this.processFrame();
+        this.scheduleFrame();
+      });
     }
-    this.rafId = requestAnimationFrame(() => this.loop());
+  },
+
+  processFrame() {
+    if (!this.running || (!this.armed && !this.calibrating)) return;
+
+    const currMean = this.captureInto(this.bufCurr);
+    if (currMean < 0) return;
+
+    // Capture tardive si la caméra venait tout juste de démarrer
+    if (!this.hasRef) {
+      this.bufRef.set(this.bufCurr);
+      this.refMean = currMean;
+      this.hasRef = true;
+      this.bufPrev.set(this.bufCurr);
+      this.prevMean = currMean;
+      this.hasPrev = true;
+      return;
+    }
+
+    const curr = this.bufCurr;
+    const prev = this.bufPrev;
+    const ref = this.bufRef;
+    const pMean = this.prevMean;
+    const rMean = this.refMean;
+
+    let fastSum = 0;
+    let bgSum = 0;
+    for (let i = 0; i < CAM_PIXELS; i++) {
+      const cCentered = curr[i] - currMean;
+      if (this.hasPrev) fastSum += Math.abs(cCentered - (prev[i] - pMean));
+      bgSum += Math.abs(cCentered - (ref[i] - rMean));
+    }
+
+    // 1. Mouvement sur 1 image (détecte un passage rapide en 16–33 ms, insensible aux reflets globaux)
+    const fastMotion = this.hasPrev ? fastSum / CAM_PIXELS : 0;
+    // 2. Changement de structure par rapport au fond (détecte une approche plus lente)
+    const spatialBg = bgSum / CAM_PIXELS;
+    // 3. Assombrissement franc (main qui couvre directement l'objectif)
+    const darkDrop = Math.max(0, rMean - currMean);
+    // 4. Saut lumineux brutal sur 1 image (main éclairée par l'écran dans une pièce sombre)
+    const fastLumaJump = this.hasPrev ? Math.abs(currMean - pMean) : 0;
+
+    const score = Math.max(
+      fastMotion * 2.1,
+      spatialBg * 1.5,
+      darkDrop * 1.15,
+      fastLumaJump * 0.55,
+    );
+    const threshold = this.getThreshold();
+    const hit = score > threshold;
+
+    // Échange les buffers curr / prev sans nouvelle allocation
+    const tmp = this.bufPrev;
+    this.bufPrev = this.bufCurr;
+    this.bufCurr = tmp;
+    this.prevMean = currMean;
+    this.hasPrev = true;
+
+    if (this.calibrating && this.onCalLevel) {
+      this.onCalLevel(score, threshold, hit);
+    } else if (this.armed && hit && this.onTrigger) {
+      this.lastTriggerAt = performance.now();
+      const cb = this.onTrigger;
+      this.disarm();
+      cb();
+    }
   },
 };
