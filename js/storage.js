@@ -17,7 +17,6 @@ export function computeAnalytics(eventsLog, reactionTimes, durationSec = 0) {
     : 0;
   const bestRt = reactionTimes.length > 0 ? Math.min(...reactionTimes) : 0;
 
-  // Écart-type (régularité ± ms)
   let stdRt = 0;
   if (reactionTimes.length >= 2) {
     const mean = reactionTimes.reduce((a, b) => a + b, 0) / reactionTimes.length;
@@ -25,7 +24,6 @@ export function computeAnalytics(eventsLog, reactionTimes, durationSec = 0) {
     stdRt = Math.round(Math.sqrt(variance));
   }
 
-  // Cadence (touches valides par minute)
   const cadence = durationSec >= 5 && reactionTimes.length > 0
     ? Math.round((reactionTimes.length / durationSec) * 60)
     : 0;
@@ -93,7 +91,6 @@ export function computeAnalytics(eventsLog, reactionTimes, durationSec = 0) {
 }
 
 /**
- * Score Cognitif / 100 pour le Test Étalon 3 min (Benchmark)
  * @param {number} validHits
  * @param {number} avgRt
  * @param {number} errors
@@ -136,7 +133,7 @@ export function loadHistory() {
 }
 
 /**
- * Compacte les événements (avec vitesse & fenêtre Auto-Scale) pour l'export CSV groupé
+ * Compacte les événements (incluant ping_ms et inter_hit_ms) pour l'export CSV groupé
  * @param {any[]} eventsLog
  */
 function compactEvents(eventsLog) {
@@ -149,7 +146,9 @@ function compactEvents(eventsLog) {
     e.action,
     e.reactionMs || 0,
     e.speedMode || '',
-    e.windowMs || 0
+    e.windowMs || 0,
+    e.pingMs || 0,
+    e.interHitMs || 0
   ]);
 }
 
@@ -237,13 +236,13 @@ export function getWeeklySummary() {
 }
 
 /**
- * Exporte la dernière séance en CSV (avec vitesse, fenêtre Auto-Scale & misclicks)
+ * Exporte la dernière séance en CSV (avec ping_ms et inter_hit_ms)
  * @param {any} sessionData
  */
 export function exportSessionCSV(sessionData) {
   if (!sessionData || !sessionData.eventsLog || sessionData.eventsLog.length === 0) return;
 
-  const headers = ['date', 'mode', 'niveau', 'vitesse', 'contexte', 'rpe', 'timestamp_s', 'serie', 'appareil', 'case', 'couleur', 'action', 'reaction_ms', 'fenetre_ms'];
+  const headers = ['date', 'mode', 'niveau', 'vitesse', 'contexte', 'rpe', 'timestamp_s', 'serie', 'appareil', 'case', 'couleur', 'action', 'reaction_ms', 'fenetre_ms', 'ping_ms', 'inter_hit_ms'];
   const dt = new Date().toISOString().slice(0, 16).replace('T', ' ');
   const ctx = String(sessionData.context || '').replace(/"/g, '""');
   const rpe = sessionData.rpe || '';
@@ -264,7 +263,9 @@ export function exportSessionCSV(sessionData) {
     e.color || '',
     e.action,
     e.reactionMs || '',
-    e.windowMs || ''
+    e.windowMs || '',
+    e.pingMs !== undefined ? e.pingMs : '',
+    e.interHitMs || ''
   ].join(','));
 
   triggerCSVDownload([headers.join(','), ...rows].join('\n'), `veloreflex_${sessionData.mode}_${dateStamp()}.csv`);
@@ -279,7 +280,7 @@ export function exportMultiSessionsCSV(limit) {
   const subset = limit > 0 ? history.slice(0, limit) : history;
   if (subset.length === 0) return 0;
 
-  const headers = ['session_id', 'date', 'mode', 'mode_nom', 'niveau', 'vitesse', 'score', 'misclicks', 'std_ms', 'contexte', 'rpe', 'timestamp_s', 'serie', 'appareil', 'case', 'couleur', 'action', 'reaction_ms', 'fenetre_ms'];
+  const headers = ['session_id', 'date', 'mode', 'mode_nom', 'niveau', 'vitesse', 'score', 'misclicks', 'std_ms', 'contexte', 'rpe', 'timestamp_s', 'serie', 'appareil', 'case', 'couleur', 'action', 'reaction_ms', 'fenetre_ms', 'ping_ms', 'inter_hit_ms'];
   /** @type {string[]} */
   const rows = [];
 
@@ -313,13 +314,15 @@ export function exportMultiSessionsCSV(limit) {
           row[4],
           row[5],
           row[6] || '',
-          row[8] || ''
+          row[8] || '',
+          row[9] !== undefined ? row[9] : '',
+          row[10] || ''
         ].join(','));
       });
     } else {
       rows.push([
         h.id || '', `"${dt}"`, h.mode, `"${mName}"`, lvl, spd, h.score, mis, std, `"${ctx}"`, h.rpe || '',
-        h.duration || '', 1, '"Resume"', 0, '', 'summary', h.avgRt || '', ''
+        h.duration || '', 1, '"Resume"', 0, '', 'summary', h.avgRt || '', '', '', ''
       ].join(','));
     }
   });

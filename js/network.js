@@ -36,11 +36,14 @@ const PEER_CONFIG = {
 const CLIENT_ID_KEY = 'veloreflex_client_id_v1';
 const HEARTBEAT_MS = 3000;
 const HEARTBEAT_TIMEOUT_MS = 8000;
+const ACTIVE_KEEPALIVE_MS = 180;
 
 /** @type {any} */
 let reconnectTimer = null;
 /** @type {any} */
 let heartbeatInterval = null;
+/** @type {any} */
+let keepAliveInterval = null;
 let guestKicked = false;
 
 /** @type {Map<string, { num: number, name: string, zones: number }>} */
@@ -59,6 +62,41 @@ const hooks = {
 /** @param {any} callbacks */
 export function configureNetworkHooks(callbacks) {
   Object.assign(hooks, callbacks);
+}
+
+/**
+ * Retourne le dernier ping aller-retour (RTT en ms) connu pour un appareil
+ * @param {string} deviceId
+ * @returns {number}
+ */
+export function getDevicePingMs(deviceId) {
+  if (deviceId === 'host') return 0;
+  const g = AppState.guests.get(deviceId);
+  return g && typeof g.rtt === 'number' ? g.rtt : 0;
+}
+
+/**
+ * Active ou coupe le keep-alive anti-veille Wi-Fi (180 ms) pendant les séries en cours
+ * @param {boolean} active
+ */
+export function setNetworkActiveSession(active) {
+  clearInterval(keepAliveInterval);
+  keepAliveInterval = null;
+
+  if (!active || AppState.role !== 'host') return;
+
+  keepAliveInterval = setInterval(() => {
+    if (AppState.role !== 'host' || !AppState.game.running || AppState.game.paused || AppState.game.inRest) return;
+    const now = Date.now();
+    AppState.guests.forEach((/** @type {any} */ g) => {
+      if (!g.conn || !g.conn.open) return;
+      const dc = g.conn.dataChannel;
+      if (dc && typeof dc.bufferedAmount === 'number' && dc.bufferedAmount > 4096) return;
+      try {
+        g.conn.send({ type: 'PING', ts: now, ka: true });
+      } catch (_) {}
+    });
+  }, ACTIVE_KEEPALIVE_MS);
 }
 
 function getStableClientId() {
@@ -143,8 +181,9 @@ export function initHostPeer() {
           const g = AppState.guests.get(id);
           if (g) {
             g.lastPong = Date.now();
-            g.rtt = msg.ts ? Math.max(1, Math.round((Date.now() - msg.ts) / 2)) : g.rtt;
-            hooks.onPingUpdated(id, g.rtt);
+            // Vrai RTT aller-retour complet (en ms)
+            if (msg.ts) g.rtt = Math.max(1, Date.now() - msg.ts);
+            if (!AppState.game.running) hooks.onPingUpdated(id, g.rtt);
           }
           return;
         }
@@ -222,7 +261,6 @@ function registerOrUpdateGuest(clientId, conn) {
       softMode: AppState.config.softMode,
       centerDot: AppState.config.centerDot
     });
-    // Mesure immédiate du ping initial
     conn.send({ type: 'PING', ts: Date.now() });
   } catch (_) {}
 
@@ -259,7 +297,8 @@ function startHostHeartbeat() {
     AppState.guests.forEach((/** @type {any} */ g) => {
       if (!g.conn || !g.conn.open || now - g.lastPong > HEARTBEAT_TIMEOUT_MS) {
         timedOut.push(g.id);
-      } else {
+      } else if (!keepAliveInterval) {
+        // Hors série active, ping toutes les 3 s pour la surveillance et le badge salon
         try { g.conn.send({ type: 'PING', ts: now }); } catch (_) { timedOut.push(g.id); }
       }
     });
@@ -454,6 +493,8 @@ document.addEventListener('visibilitychange', () => {
 export function cleanupPeer() {
   clearTimeout(reconnectTimer);
   clearInterval(heartbeatInterval);
+  clearInterval(keepAliveInterval);
+  keepAliveInterval = null;
   guestKicked = true;
   if (AppState.hostConn) {
     try { AppState.hostConn.close(); } catch (_) {}

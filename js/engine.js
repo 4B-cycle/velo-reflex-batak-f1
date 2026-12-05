@@ -9,7 +9,13 @@ import {
   splitTargetId
 } from './state.js';
 import { AudioEngine, ContactlessSensor, WakeLockManager, speak } from './hardware.js';
-import { broadcastGuests, sendToDevice, sendToTarget } from './network.js';
+import {
+  broadcastGuests,
+  getDevicePingMs,
+  sendToDevice,
+  sendToTarget,
+  setNetworkActiveSession
+} from './network.js';
 import {
   applySoftMode,
   buildLocalTargetGrid,
@@ -26,6 +32,9 @@ let onSessionFinished = null;
 
 /** @type {string} */
 let lastSentClockKey = '';
+
+/** Horodatage de la dernière touche valide (pour calculer inter_hit_ms dans le CSV) */
+let lastValidHitAt = 0;
 
 /** @param {(stats: any, isHost: boolean) => void} cb */
 export function setResultsHandler(cb) {
@@ -46,7 +55,6 @@ function addGameTimer(fn, ms) {
 }
 
 /**
- * Exécution synchrone à 0ms en mode Turbo (aucun délai artificiel)
  * @param {() => void} fn
  * @param {number} ms
  */
@@ -77,7 +85,7 @@ function getInterStimulusDelay() {
   if (cfg.mode === 'warmup') return 320 + Math.floor(Math.random() * 580);
   if (cfg.delayMode === 'turbo') return 0;
   if (cfg.delayMode === 'random') return 280 + Math.floor(Math.random() * 820);
-  return 85; // 'instant' (Rapide 90ms)
+  return 85;
 }
 
 /** @param {string} deviceId */
@@ -294,6 +302,7 @@ export async function startSession(isRoutineStart = false) {
   setRuleBanner('');
   applySoftMode(cfg.softMode);
   lastSentClockKey = '';
+  lastValidHitAt = 0;
 
   g.running = true;
   g.paused = false;
@@ -330,6 +339,7 @@ export function togglePauseSession() {
     g.paused = true;
     g.pausedAt = performance.now();
     clearGameTimers();
+    setNetworkActiveSession(false);
     ContactlessSensor.disarm();
     g.activeStimuli.clear();
     clearAllTargetsVisual(true);
@@ -343,9 +353,11 @@ export function togglePauseSession() {
     g.lastSwitchAt += delta;
     g.lastRadioOrderAt += delta;
     if (g.radioRuleUntil > 0) g.radioRuleUntil += delta;
+    lastValidHitAt = 0; // Évite de compter la durée de pause dans inter_hit_ms
     g.paused = false;
     setPauseOverlay(false, true);
     broadcastGuests({ type: 'RESUMED' });
+    setNetworkActiveSession(true);
     AudioEngine.go();
     startSetClockLoop();
     addGameTimer(() => spawnNextStimulus(), 450);
@@ -374,7 +386,9 @@ function launchSetCountdown() {
   const sub = cfg.sets > 1 ? `${blockTag}SÉRIE ${g.currentSet}/${cfg.sets}` : `${blockTag}${modeLbl}`;
   const hint = `Niveau ${cfg.level} · ${MODE_META[cfg.mode].levels[cfg.level - 1]}`;
 
-  // Compte à rebours Express (2-1-GO en 1.2s) ou Classique (3-2-1-GO en 3s)
+  // Réveille les puces Wi-Fi dès le décompte
+  setNetworkActiveSession(true);
+
   const steps = cfg.fastCountdown ? ['2', '1', 'GO!'] : ['3', '2', '1', 'GO!'];
   const stepMs = cfg.fastCountdown ? 450 : 720;
 
@@ -412,6 +426,9 @@ function beginSetLoop() {
   g.radioRuleUntil = 0;
   g.announcedTenSec = false;
   lastSentClockKey = '';
+  lastValidHitAt = 0;
+
+  setNetworkActiveSession(true);
 
   const banner = getInitialModeBanner();
 
@@ -445,7 +462,6 @@ function beginSetLoop() {
   syncClockAndHUD(true);
   startSetClockLoop();
 
-  // Délai court (150ms si multi-GSM, 40ms si solo) pour laisser les grilles s'afficher
   addGameTimer(() => spawnNextStimulus(), AppState.guests.size > 0 ? 150 : 40);
 }
 
@@ -510,6 +526,7 @@ function finishCurrentSet() {
   const g = AppState.game;
   const cfg = AppState.config;
   clearGameTimers();
+  setNetworkActiveSession(false);
   ContactlessSensor.disarm();
   g.activeStimuli.clear();
   setRuleBanner('');
@@ -695,7 +712,7 @@ function syncClockAndHUD(forceBroadcast) {
 }
 
 /**
- * Enregistre chaque touche / erreur / misclick avec vitesse & fenêtre Auto-Scale pour le CSV
+ * Enregistre chaque événement avec ping_ms live et inter_hit_ms
  * @param {string} targetId
  * @param {string} color
  * @param {string} action
@@ -705,6 +722,14 @@ function recordEvent(targetId, color, action, reactionMs = 0) {
   const g = AppState.game;
   const cfg = AppState.config;
   const { deviceId, zone } = splitTargetId(targetId);
+  const now = performance.now();
+
+  let interHitMs = 0;
+  if (action === 'hit') {
+    if (lastValidHitAt > 0) interHitMs = Math.round(now - lastValidHitAt);
+    lastValidHitAt = now;
+  }
+
   const windowMs = cfg.mode === 'breach'
     ? g.liveBreachMs
     : ['gonogo', 'bet', 'radiods', 'stroop', 'switch', 'mirror'].includes(cfg.mode)
@@ -712,7 +737,7 @@ function recordEvent(targetId, color, action, reactionMs = 0) {
       : cfg.timeoutMs;
 
   g.eventsLog.push({
-    tSec: ((performance.now() - g.sessionStartTime) / 1000).toFixed(2),
+    tSec: ((now - g.sessionStartTime) / 1000).toFixed(2),
     set: g.currentSet,
     deviceId,
     deviceName: getDeviceName(deviceId),
@@ -721,7 +746,9 @@ function recordEvent(targetId, color, action, reactionMs = 0) {
     action,
     reactionMs,
     speedMode: ['bet', 'radiods'].includes(cfg.mode) ? cfg.betPace : cfg.delayMode,
-    windowMs: windowMs || 0
+    windowMs: windowMs || 0,
+    pingMs: getDevicePingMs(deviceId),
+    interHitMs
   });
 }
 
@@ -768,7 +795,6 @@ function spawnOneFlowGreen(justFreedId = null) {
   if (!safeLightTarget(tId, { type: 'LIGHT', stimId, color: 'green', interactive: true, expectHit: true })) return;
   updateDashboardCell(tId, 'green');
 
-  // En N3 (ou time-out actif), chaque cible verte expire si trop lent
   const toMs = cfg.timeoutMs > 0 ? cfg.timeoutMs : (cfg.level === 3 ? 1300 : 0);
   if (toMs > 0) {
     addGameTimer(() => {
@@ -801,7 +827,6 @@ function placeOrMoveFlowRedTrap() {
   const g = AppState.game;
   if (AppState.config.level < 2 || g.targets.length < 4) return;
 
-  // Retire l'ancien piège rouge s'il existe
   Array.from(g.activeStimuli.entries()).forEach(([tId, st]) => {
     if (st.color === 'red') {
       g.activeStimuli.delete(tId);
@@ -913,7 +938,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 0. ÉCHAUFFEMENT ---
   if (mode === 'warmup') {
     const elapsed = (performance.now() - g.setStartTime) / 1000;
     const isPhase2 = cfg.goalType === 'time' ? elapsed >= cfg.goalValue * 0.5 : g.setValidHits >= Math.floor(cfg.goalValue / 2);
@@ -930,7 +954,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 1. BATAK CLASSIQUE (VITESSE DÉBRIDÉE) ---
   if (mode === 'batak') {
     const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
     g.lastTargetId = tId;
@@ -955,7 +978,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 1b. BATAK FLUX CONTINU ---
   if (mode === 'batak_flow') {
     if (g.targets.length < 3) { endSession(); return; }
     clearAllTargetsVisual();
@@ -964,7 +986,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 2. GO / NO-GO ---
   if (mode === 'gonogo') {
     const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
     g.lastTargetId = tId;
@@ -982,7 +1003,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 3. VISION PÉRIPHÉRIQUE ---
   if (mode === 'peripheral') {
     if (g.targets.length < 2) { endSession(); return; }
     const tGreen = pickRandomTarget([]);
@@ -1026,7 +1046,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 4. OUVERTURE DE BRÈCHE (ATTENTE PLUS NERVEUSE EN N3 + PLANCHER 300ms) ---
   if (mode === 'breach') {
     const stimId = ++g.stimCounter;
     g.targets.forEach((/** @type {string} */ tId) => {
@@ -1101,7 +1120,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 5. BET LONG Z2 ---
   if (mode === 'bet') {
     const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
     g.lastTargetId = tId;
@@ -1130,7 +1148,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 6. DOUBLE-TÂCHE RADIO DS ---
   if (mode === 'radiods') {
     maybeTriggerRadioOrder();
 
@@ -1155,7 +1172,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 7. BASCULE DE RÈGLE ---
   if (mode === 'switch') {
     const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
     g.lastTargetId = tId;
@@ -1176,7 +1192,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 8. CONFLIT STROOP ---
   if (mode === 'stroop') {
     const tId = pickRandomTarget(g.targets.length > 1 && g.lastTargetId ? [g.lastTargetId] : []);
     g.lastTargetId = tId;
@@ -1198,7 +1213,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 9. MIROIR ---
   if (mode === 'mirror') {
     if (g.targets.length < 2) { endSession(); return; }
     const n = g.targets.length;
@@ -1247,7 +1261,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 10. SIMON ---
   if (mode === 'simon') {
     g.simonAccepting = false;
     g.simonStep = 0;
@@ -1293,7 +1306,6 @@ function spawnNextStimulus() {
     return;
   }
 
-  // --- 11. DUEL ---
   if (mode === 'duel') {
     if (g.targets.length < 2) { endSession(); return; }
     const tGreen = pickRandomTarget([]);
@@ -1379,11 +1391,9 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
   const zone = typeof msg.zone === 'number' ? msg.zone : 0;
   const targetId = `${senderDeviceId}:${zone}`;
 
-  // --- GESTION DES CLICS DANS LE VIDE (À CÔTÉ) ---
   if (msg.type === 'MISCLICK') {
     if (cfg.mode === 'simon' && !g.simonAccepting) return;
     g.misclicks += 1;
-    // Informatif en N1/N2 ; pénalité -1 pt en N3 (Pro) pour forcer la précision
     if (cfg.level === 3 && cfg.mode !== 'warmup' && cfg.mode !== 'duel') {
       g.score -= 1;
     }
@@ -1398,7 +1408,6 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
   const stim = g.activeStimuli.get(targetId);
   if (!stim || stim.stimId !== msg.stimId) return;
 
-  // Alarme Chute
   if (stim.isCrash) {
     g.activeStimuli.clear();
     g.score -= 2;
@@ -1411,7 +1420,6 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     return;
   }
 
-  // BATAK FLUX CONTINU (allumage 0ms d'une remplaçante dès qu'une verte est touchée)
   if (cfg.mode === 'batak_flow') {
     g.activeStimuli.delete(targetId);
     sendToTarget(targetId, { type: 'OFF' });
@@ -1439,7 +1447,6 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
         return;
       }
 
-      // Déplace le piège rouge toutes les 3 touches valides en N2/N3
       if (cfg.level >= 2 && g.flowHitsSinceTrapMove >= 3) {
         g.flowHitsSinceTrapMove = 0;
         placeOrMoveFlowRedTrap();
@@ -1451,7 +1458,6 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     return;
   }
 
-  // DUEL 2 JOUEURS
   if (cfg.mode === 'duel') {
     g.activeStimuli.clear();
     clearAllTargetsVisual();
@@ -1475,7 +1481,6 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     return;
   }
 
-  // SIMON
   if (cfg.mode === 'simon') {
     if (!g.simonAccepting) return;
     const expectedTarget = g.simonSeq[g.simonStep];
@@ -1525,7 +1530,6 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     return;
   }
 
-  // VISION PÉRIPHÉRIQUE
   if (cfg.mode === 'peripheral') {
     const wrongOrder = cfg.level === 3 && stim.isHitTarget && stim.color !== g.periphNextColor;
     if (!stim.isHitTarget || wrongOrder) {
@@ -1562,7 +1566,6 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     return;
   }
 
-  // MIROIR & BRÈCHE
   if (cfg.mode === 'mirror' || cfg.mode === 'breach') {
     g.activeStimuli.clear();
     clearAllTargetsVisual();
@@ -1592,7 +1595,6 @@ export function handleHostIncomingMessage(senderDeviceId, msg) {
     return;
   }
 
-  // ÉCHAUFFEMENT, BATAK, GO/NO-GO, BET, RADIO DS, BASCULE, STROOP
   g.activeStimuli.delete(targetId);
   sendToTarget(targetId, { type: 'OFF' });
   updateDashboardCell(targetId, null);
@@ -1630,6 +1632,7 @@ export function endSession() {
   g.paused = false;
   g.inRest = false;
   clearGameTimers();
+  setNetworkActiveSession(false);
   setPauseOverlay(false, true);
   setRuleBanner('');
   ContactlessSensor.disarm();
