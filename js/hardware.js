@@ -1,6 +1,6 @@
-import { $, AppState, showToast } from "./state.js";
+import { $, AppState, showToast } from './state.js';
 
-const CAM_SENS_KEY = "veloreflex_cam_sens_v1";
+const CAM_SENS_KEY = 'veloreflex_cam_sens_v1';
 
 export const AudioEngine = {
   /** @type {AudioContext | null} */
@@ -8,11 +8,10 @@ export const AudioEngine = {
 
   init() {
     if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
+      const AudioCtx = window.AudioContext || /** @type {any} */ (window).webkitAudioContext;
       if (AudioCtx) this.ctx = new AudioCtx();
     }
-    if (this.ctx && this.ctx.state === "suspended") {
+    if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
   },
@@ -23,7 +22,7 @@ export const AudioEngine = {
    * @param {OscillatorType} [type]
    * @param {number} [vol]
    */
-  tone(freq, duration = 0.1, type = "sine", vol = 0.25) {
+  tone(freq, duration = 0.1, type = 'sine', vol = 0.25) {
     if (!this.ctx) return;
     try {
       const osc = this.ctx.createOscillator();
@@ -31,10 +30,7 @@ export const AudioEngine = {
       osc.type = type;
       osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
       gain.gain.setValueAtTime(vol, this.ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(
-        0.001,
-        this.ctx.currentTime + duration,
-      );
+      gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
       osc.start();
@@ -42,55 +38,44 @@ export const AudioEngine = {
     } catch (_) {}
   },
 
-  hit() {
-    this.tone(880, 0.08, "triangle", 0.3);
-  },
-  hitBlue() {
-    this.tone(1046, 0.08, "triangle", 0.3);
-  },
+  hit() { this.tone(880, 0.07, 'triangle', 0.3); },
+  hitBlue() { this.tone(1046, 0.07, 'triangle', 0.3); },
+  misclick() { this.tone(110, 0.09, 'sine', 0.22); },
   ruleSwitch() {
-    this.tone(740, 0.11, "square", 0.22);
-    setTimeout(() => this.tone(988, 0.16, "square", 0.24), 120);
+    this.tone(740, 0.11, 'square', 0.22);
+    setTimeout(() => this.tone(988, 0.16, 'square', 0.24), 120);
   },
   error() {
-    this.tone(160, 0.22, "sawtooth", 0.3);
-    setTimeout(() => this.tone(120, 0.18, "sawtooth", 0.25), 90);
+    this.tone(160, 0.22, 'sawtooth', 0.3);
+    setTimeout(() => this.tone(120, 0.18, 'sawtooth', 0.25), 90);
   },
   alarm() {
-    this.tone(720, 0.14, "sawtooth", 0.32);
-    setTimeout(() => this.tone(540, 0.14, "sawtooth", 0.32), 160);
-    setTimeout(() => this.tone(720, 0.16, "sawtooth", 0.32), 320);
+    this.tone(720, 0.14, 'sawtooth', 0.32);
+    setTimeout(() => this.tone(540, 0.14, 'sawtooth', 0.32), 160);
+    setTimeout(() => this.tone(720, 0.16, 'sawtooth', 0.32), 320);
   },
-  tick() {
-    this.tone(520, 0.07, "sine", 0.2);
-  },
-  go() {
-    this.tone(1100, 0.25, "triangle", 0.35);
-  },
-  inhibitOk() {
-    this.tone(660, 0.06, "sine", 0.12);
-  },
-  miss() {
-    this.tone(240, 0.12, "sine", 0.18);
-  },
+  tick() { this.tone(520, 0.07, 'sine', 0.2); },
+  go() { this.tone(1100, 0.24, 'triangle', 0.35); },
+  inhibitOk() { this.tone(660, 0.06, 'sine', 0.12); },
+  miss() { this.tone(240, 0.12, 'sine', 0.18); },
   /** @param {number} index */
   simonNote(index) {
     const notes = [330, 440, 554, 659, 784, 880, 988, 1046];
-    this.tone(notes[index % notes.length], 0.22, "sine", 0.28);
+    this.tone(notes[index % notes.length], 0.22, 'sine', 0.28);
   },
   finish() {
-    this.tone(523, 0.12, "triangle", 0.25);
-    setTimeout(() => this.tone(659, 0.12, "triangle", 0.25), 110);
-    setTimeout(() => this.tone(784, 0.14, "triangle", 0.25), 220);
-    setTimeout(() => this.tone(1046, 0.35, "triangle", 0.3), 340);
-  },
+    this.tone(523, 0.12, 'triangle', 0.25);
+    setTimeout(() => this.tone(659, 0.12, 'triangle', 0.25), 110);
+    setTimeout(() => this.tone(784, 0.14, 'triangle', 0.25), 220);
+    setTimeout(() => this.tone(1046, 0.35, 'triangle', 0.3), 340);
+  }
 };
 
 /** @param {number | number[]} pattern */
 export function triggerVibrate(pattern) {
   if (!AppState.config.sensory) return;
   try {
-    if ("vibrate" in navigator) navigator.vibrate(pattern);
+    if ('vibrate' in navigator) navigator.vibrate(pattern);
   } catch (_) {}
 }
 
@@ -101,10 +86,10 @@ export function triggerVibrate(pattern) {
 export function speak(text, force = false) {
   if (!force && !AppState.config.sensory) return;
   try {
-    if (!("speechSynthesis" in window)) return;
+    if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = "fr-FR";
+    u.lang = 'fr-FR';
     u.rate = 1.12;
     window.speechSynthesis.speak(u);
   } catch (_) {}
@@ -117,32 +102,27 @@ export const WakeLockManager = {
 
   async acquire() {
     this.active = true;
-    if (!("wakeLock" in navigator)) return;
+    if (!('wakeLock' in navigator)) return;
     try {
-      this.sentinel = await navigator.wakeLock.request("screen");
+      this.sentinel = await navigator.wakeLock.request('screen');
     } catch (_) {}
   },
 
   async release() {
     this.active = false;
     if (this.sentinel) {
-      try {
-        await this.sentinel.release();
-      } catch (_) {}
+      try { await this.sentinel.release(); } catch (_) {}
       this.sentinel = null;
     }
-  },
+  }
 };
 
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && WakeLockManager.active) {
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && WakeLockManager.active) {
     WakeLockManager.acquire();
   }
 });
 
-/* =========================================================================
-   CAMÉRA SANS CONTACT + CALIBRATION DE SENSIBILITÉ EN DIRECT
-   ========================================================================= */
 export const ContactlessSensor = {
   /** @type {MediaStream | null} */
   stream: null,
@@ -159,11 +139,11 @@ export const ContactlessSensor = {
   onCalLevel: null,
   /** @type {CanvasRenderingContext2D | null} */
   ctx: null,
-  sensitivity: 6, // 1 (faible) à 10 (très sensible)
+  sensitivity: 6,
 
   loadSensitivity() {
     try {
-      const v = parseInt(localStorage.getItem(CAM_SENS_KEY) || "6", 10);
+      const v = parseInt(localStorage.getItem(CAM_SENS_KEY) || '6', 10);
       if (v >= 1 && v <= 10) this.sensitivity = v;
     } catch (_) {}
     return this.sensitivity;
@@ -172,13 +152,10 @@ export const ContactlessSensor = {
   /** @param {number} val */
   setSensitivity(val) {
     this.sensitivity = Math.max(1, Math.min(10, val));
-    try {
-      localStorage.setItem(CAM_SENS_KEY, String(this.sensitivity));
-    } catch (_) {}
+    try { localStorage.setItem(CAM_SENS_KEY, String(this.sensitivity)); } catch (_) {}
   },
 
   getThreshold() {
-    // sens 1 -> seuil 40 (difficile) | sens 6 -> seuil 24 | sens 10 -> seuil 11 (très sensible)
     return Math.round(43 - this.sensitivity * 3.2);
   },
 
@@ -186,28 +163,24 @@ export const ContactlessSensor = {
     this.loadSensitivity();
     if (this.stream) return true;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showToast("Caméra non supportée (HTTPS requis)");
+      showToast('Caméra non supportée (HTTPS requis)');
       return false;
     }
     try {
-      const video = /** @type {HTMLVideoElement} */ ($("cam-video"));
-      const canvas = /** @type {HTMLCanvasElement} */ ($("cam-canvas"));
+      const video = /** @type {HTMLVideoElement} */ ($('cam-video'));
+      const canvas = /** @type {HTMLCanvasElement} */ ($('cam-canvas'));
       this.stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: "user",
-          width: { ideal: 160 },
-          height: { ideal: 120 },
-        },
-        audio: false,
+        video: { facingMode: 'user', width: { ideal: 160 }, height: { ideal: 120 } },
+        audio: false
       });
       video.srcObject = this.stream;
       await video.play();
-      this.ctx = canvas.getContext("2d", { willReadFrequently: true });
+      this.ctx = canvas.getContext('2d', { willReadFrequently: true });
       this.running = true;
       this.loop();
       return true;
     } catch (_) {
-      showToast("Accès caméra refusé ou indisponible");
+      showToast('Accès caméra refusé ou indisponible');
       return false;
     }
   },
@@ -230,9 +203,7 @@ export const ContactlessSensor = {
     if (!ok) return false;
     this.calibrating = true;
     this.onCalLevel = cb;
-    setTimeout(() => {
-      this.refData = this.captureLuma();
-    }, 250);
+    setTimeout(() => { this.refData = this.captureLuma(); }, 250);
     return true;
   },
 
@@ -266,7 +237,7 @@ export const ContactlessSensor = {
   },
 
   captureLuma() {
-    const video = /** @type {HTMLVideoElement} */ ($("cam-video"));
+    const video = /** @type {HTMLVideoElement} */ ($('cam-video'));
     if (!this.ctx || video.readyState < 2) return null;
     this.ctx.drawImage(video, 0, 0, 32, 24);
     const img = this.ctx.getImageData(0, 0, 32, 24).data;
@@ -306,5 +277,5 @@ export const ContactlessSensor = {
       }
     }
     this.rafId = requestAnimationFrame(() => this.loop());
-  },
+  }
 };

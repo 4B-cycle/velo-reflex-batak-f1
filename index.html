@@ -1,1050 +1,847 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="fr">
-  <head>
-    <meta charset="UTF-8" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
-    />
-    <meta name="theme-color" content="#0B0F17" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta
-      name="apple-mobile-web-app-status-bar-style"
-      content="black-translucent"
-    />
-    <meta name="apple-mobile-web-app-title" content="VeloReflex" />
-    <title>VeloReflex Pro — Entraînement Cognitif Cyclisme</title>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B0F17" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="VeloReflex" />
+  <title>VeloReflex Pro — Entraînement Cognitif Cyclisme</title>
 
-    <link rel="manifest" href="manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="icon.svg" />
-    <link rel="apple-touch-icon" href="icon.svg" />
-    <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="style.css?v=11" />
 
-    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
-  </head>
-  <body>
-    <!-- Caméra cachée (détection sans contact) -->
-    <video id="cam-video" class="hidden-cam" playsinline muted autoplay></video>
-    <canvas id="cam-canvas" class="hidden-cam" width="32" height="24"></canvas>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
 
-    <!-- Toast global -->
-    <div id="toast"></div>
+  <!-- Caméra cachée (détection sans contact) -->
+  <video id="cam-video" class="hidden-cam" playsinline muted autoplay></video>
+  <canvas id="cam-canvas" class="hidden-cam" width="32" height="24"></canvas>
 
-    <!-- ÉCRAN DE VERROUILLAGE (PBKDF2 · 3 ESSAIS MAX / 15 MIN) -->
-    <div id="lock-screen" class="lock-screen hidden">
-      <div class="lock-card">
-        <div class="lock-icon">🔐</div>
-        <div class="brand" style="justify-content: center">
-          ⚡ Velo<span>Reflex</span>
-        </div>
-        <p class="muted-small">
-          Accès privé protégé. Entrez votre code d'accès.
-        </p>
-        <input
-          type="password"
-          id="lock-input"
-          class="text-input text-center"
-          placeholder="Code d'accès"
-          autocomplete="current-password"
-        />
-        <button class="btn-primary" id="btn-lock-submit">
-          🔓 Déverrouiller
-        </button>
-        <div id="lock-error" class="lock-error"></div>
-        <div id="lock-attempts" class="lock-attempts">3 essais restants</div>
-      </div>
+  <!-- Toast global -->
+  <div id="toast"></div>
+
+  <!-- ÉCRAN DE VERROUILLAGE (PBKDF2 · 3 ESSAIS MAX / 15 MIN) -->
+  <div id="lock-screen" class="lock-screen hidden">
+    <div class="lock-card">
+      <div class="lock-icon">🔐</div>
+      <div class="brand" style="justify-content:center;">⚡ Velo<span>Reflex</span></div>
+      <p class="muted-small">Accès privé protégé. Entrez votre code d'accès.</p>
+      <input type="password" id="lock-input" class="text-input text-center" placeholder="Code d'accès" autocomplete="current-password" />
+      <button class="btn-primary" id="btn-lock-submit">🔓 Déverrouiller</button>
+      <div id="lock-error" class="lock-error"></div>
+      <div id="lock-attempts" class="lock-attempts">3 essais restants</div>
     </div>
+  </div>
 
-    <!-- MODALE RÉGLAGES API (INTERVALS.ICU + GEMINI) & SÉCURITÉ -->
-    <div id="modal-settings" class="modal hidden">
-      <div class="modal-sheet">
-        <div class="modal-header">
-          <strong>⚙️ API & Sécurité (Local)</strong>
-          <button class="btn-small" id="btn-close-settings">✕ Fermer</button>
-        </div>
-        <div class="modal-body stack-12">
-          <p class="muted-small">
-            Tes clés restent stockées
-            <strong>uniquement sur ce téléphone</strong>
-            (<code>localStorage</code>) et ne sont jamais dans le code GitHub.
-          </p>
-
-          <!-- Intervals.icu -->
-          <div class="card stack-10">
-            <div class="row-between no-margin">
-              <h2 class="no-margin" style="color: var(--blue)">
-                🚲 Intervals.icu
-              </h2>
-              <span id="set-icu-status" class="muted-small">Non configuré</span>
-            </div>
-            <div>
-              <label class="field-label" for="set-icu-key"
-                >Clé API (Settings → Developer Settings)</label
-              >
-              <input
-                type="password"
-                id="set-icu-key"
-                class="text-input"
-                placeholder="Colle ta clé API Intervals.icu"
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="field-label" for="set-icu-id"
-                >ID Athlète (laisse 0 pour auto)</label
-              >
-              <input
-                type="text"
-                id="set-icu-id"
-                class="text-input"
-                value="0"
-                placeholder="0 ou i12345"
-                autocomplete="off"
-              />
-            </div>
-            <button class="btn-secondary" id="btn-test-icu">
-              🔄 Tester & Synchroniser
-            </button>
-          </div>
-
-          <!-- Gemini IA -->
-          <div class="card stack-10">
-            <div class="row-between no-margin">
-              <h2 class="no-margin" style="color: var(--green)">
-                ✨ Coach IA (Gemini)
-              </h2>
-              <span id="set-gem-status" class="muted-small">Non configuré</span>
-            </div>
-            <div>
-              <label class="field-label" for="set-gem-key"
-                >Clé API Google AI Studio</label
-              >
-              <input
-                type="password"
-                id="set-gem-key"
-                class="text-input"
-                placeholder="AIza..."
-                autocomplete="off"
-              />
-            </div>
-            <div>
-              <label class="field-label" for="set-gem-model"
-                >Modèle Gemini</label
-              >
-              <select id="set-gem-model" class="select-input">
-                <option value="gemini-2.5-flash">
-                  gemini-2.5-flash (Recommandé)
-                </option>
-                <option value="gemini-2.5-flash-lite">
-                  gemini-2.5-flash-lite (Ultra rapide)
-                </option>
-                <option value="gemini-2.5-pro">
-                  gemini-2.5-pro (Analyse poussée)
-                </option>
-              </select>
-            </div>
-            <button class="btn-secondary" id="btn-test-gem">
-              ✨ Tester la connexion IA
-            </button>
-          </div>
-
-          <div class="grid-2">
-            <button class="btn-primary" id="btn-save-api">
-              💾 Enregistrer
-            </button>
-            <button class="btn-danger" id="btn-clear-api">
-              🗑️ Effacer clés
-            </button>
-          </div>
-
-          <!-- Générateur de hash pour verrouillage site -->
-          <div class="card stack-10">
-            <h2 class="no-margin">🔐 Code d'accès au site (PBKDF2)</h2>
-            <p class="muted-small">
-              Choisis un mot de passe (8+ caractères), génère le hash puis
-              colle-le dans <code>ACCESS_HASH</code> dans
-              <code>js/security.js</code>. Après 3 erreurs, accès bloqué 15 min.
-            </p>
-            <input
-              type="password"
-              id="set-hash-pass"
-              class="text-input"
-              placeholder="Nouveau code (8+ caractères)"
-              autocomplete="new-password"
-            />
-            <button class="btn-secondary" id="btn-gen-hash">
-              ⚙️ Générer le hash sécurisé
-            </button>
-            <div id="set-hash-wrap" class="stack-8 hidden">
-              <input
-                type="text"
-                id="set-hash-output"
-                class="text-input hash-output"
-                readonly
-              />
-              <button class="btn-small" id="btn-copy-hash">
-                📋 Copier le hash
-              </button>
-            </div>
-            <button class="btn-small" id="btn-lock-now" style="width: 100%">
-              🔒 Verrouiller l'écran maintenant
-            </button>
-          </div>
-        </div>
+  <!-- MODALE RÉGLAGES API (INTERVALS.ICU + GEMINI) & SÉCURITÉ -->
+  <div id="modal-settings" class="modal hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <strong>⚙️ API & Sécurité (Local)</strong>
+        <button class="btn-small" id="btn-close-settings">✕ Fermer</button>
       </div>
-    </div>
+      <div class="modal-body stack-12">
+        <p class="muted-small">Tes clés restent stockées <strong>uniquement sur ce téléphone</strong> (<code>localStorage</code>) et ne sont jamais dans le code GitHub.</p>
 
-    <!-- MODALE GUIDE MOBILE (3 ONGLETS + ACCORDÉONS) -->
-    <div id="modal-guide" class="modal hidden">
-      <div class="modal-sheet">
-        <div class="modal-header">
-          <strong>📖 Guide Cyclisme</strong>
-          <button class="btn-small" id="btn-close-guide">✕ Fermer</button>
-        </div>
-        <div class="seg-tabs" id="guide-tabs">
-          <button class="seg-tab active" data-gtab="ht">🚲 Home-Trainer</button>
-          <button class="seg-tab" data-gtab="stand">🧍 Debout</button>
-          <button class="seg-tab" data-gtab="modes">⚡ Les Modes</button>
-        </div>
-        <div class="modal-body" id="guide-content"></div>
-      </div>
-    </div>
-
-    <!-- MODALE HISTORIQUE, GRAPHIQUE & EXPORT CSV GROUPÉ -->
-    <div id="modal-history" class="modal hidden">
-      <div class="modal-sheet">
-        <div class="modal-header">
-          <strong>📊 Stats & Progression</strong>
-          <button class="btn-small" id="btn-close-history">✕ Fermer</button>
-        </div>
-        <div class="modal-body">
-          <div class="card stack-10">
-            <div class="row-between no-margin">
-              <h2 class="no-margin">Évolution (Temps de réaction ms)</h2>
-              <span id="history-count-badge" class="badge-blue">0 séance</span>
-            </div>
-            <div class="pill-grid-4" id="history-filter-pills">
-              <button class="pill-btn selected" data-hctx="ALL">Tous</button>
-              <button class="pill-btn" data-hctx="Frais">À frais</button>
-              <button class="pill-btn" data-hctx="En Z2">En Z2</button>
-              <button class="pill-btn" data-hctx="Après vélo">
-                Après vélo
-              </button>
-            </div>
-            <canvas
-              id="history-chart"
-              class="trend-canvas"
-              width="560"
-              height="170"
-            ></canvas>
+        <div class="card stack-10">
+          <div class="row-between no-margin">
+            <h2 class="no-margin" style="color:var(--blue);">🚲 Intervals.icu</h2>
+            <span id="set-icu-status" class="muted-small">Non configuré</span>
           </div>
-
-          <div class="card stack-8">
-            <h2 class="no-margin">⬇️ Export CSV groupé (pour analyse)</h2>
-            <p class="muted-small">
-              Télécharge toutes les touches de tes dernières séances dans un
-              seul fichier CSV.
-            </p>
-            <div class="pill-grid-3">
-              <button class="btn-secondary" id="btn-export-multi-5">
-                5 dernières
-              </button>
-              <button class="btn-secondary" id="btn-export-multi-10">
-                10 dernières
-              </button>
-              <button class="btn-secondary" id="btn-export-multi-all">
-                Toutes
-              </button>
-            </div>
-          </div>
-
-          <div id="history-content" class="stack-8"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- MODALE CRÉATEUR DE ROUTINE PERSO -->
-    <div id="modal-routine-builder" class="modal hidden">
-      <div class="modal-sheet">
-        <div class="modal-header">
-          <strong>🛠️ Nouvelle Routine</strong>
-          <button class="btn-small" id="btn-close-builder">✕ Fermer</button>
-        </div>
-        <div class="modal-body stack-12">
           <div>
-            <label class="field-label" for="rb-name">Nom de la routine</label>
-            <input
-              type="text"
-              id="rb-name"
-              class="text-input"
-              placeholder="Ex: Post-sortie Peloton"
-              maxlength="28"
-            />
+            <label class="field-label" for="set-icu-key">Clé API (Settings → Developer Settings)</label>
+            <input type="password" id="set-icu-key" class="text-input" placeholder="Colle ta clé API Intervals.icu" autocomplete="off" />
           </div>
-
-          <div class="card stack-10">
-            <h2 class="no-margin">Ajouter un bloc</h2>
-            <div class="grid-2">
-              <div>
-                <label class="field-label" for="rb-mode">Mode</label>
-                <select id="rb-mode" class="select-input"></select>
-              </div>
-              <div>
-                <label class="field-label" for="rb-level">Niveau</label>
-                <select id="rb-level" class="select-input">
-                  <option value="1">N1 — Base</option>
-                  <option value="2" selected>N2 — Interm.</option>
-                  <option value="3">N3 — Pro</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="grid-2">
-              <div>
-                <label class="field-label" for="rb-dur">Durée / série</label>
-                <select id="rb-dur" class="select-input">
-                  <option value="30">30s</option>
-                  <option value="45" selected>45s</option>
-                  <option value="60">60s</option>
-                  <option value="90">90s</option>
-                  <option value="300">5 min</option>
-                  <option value="600">10 min</option>
-                  <option value="900">15 min</option>
-                </select>
-              </div>
-              <div>
-                <label class="field-label" for="rb-sets">Séries</label>
-                <select id="rb-sets" class="select-input">
-                  <option value="1">1×</option>
-                  <option value="2" selected>2×</option>
-                  <option value="3">3×</option>
-                  <option value="4">4×</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="grid-2">
-              <div>
-                <label class="field-label" for="rb-rest">Repos séries</label>
-                <select id="rb-rest" class="select-input">
-                  <option value="15">15s</option>
-                  <option value="20" selected>20s</option>
-                  <option value="30">30s</option>
-                  <option value="60">60s</option>
-                </select>
-              </div>
-              <div>
-                <label class="field-label" for="rb-block-rest"
-                  >Pause après bloc</label
-                >
-                <select id="rb-block-rest" class="select-input">
-                  <option value="15">15s</option>
-                  <option value="25" selected>25s</option>
-                  <option value="45">45s</option>
-                  <option value="120">2 min</option>
-                </select>
-              </div>
-            </div>
-
-            <button class="btn-secondary" id="btn-rb-add-block">
-              + Ajouter ce bloc
-            </button>
+          <div>
+            <label class="field-label" for="set-icu-id">ID Athlète (laisse 0 pour auto)</label>
+            <input type="text" id="set-icu-id" class="text-input" value="0" placeholder="0 ou i12345" autocomplete="off" />
           </div>
-
-          <div id="rb-blocks-list" class="stack-8"></div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn-primary" id="btn-rb-save">
-            💾 Enregistrer la routine
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- MODALE CALIBRATION CAMÉRA SANS CONTACT -->
-    <div id="modal-cam-cal" class="modal hidden">
-      <div class="modal-sheet">
-        <div class="modal-header">
-          <strong>📷 Calibration Caméra</strong>
-          <button class="btn-small" id="btn-close-cam-cal">✕ Fermer</button>
-        </div>
-        <div class="modal-body stack-14">
-          <p class="muted-text">
-            Pose ton téléphone à son emplacement réel, puis passe ta main à 5–15
-            cm au-dessus de l'écran pour vérifier le déclenchement.
-          </p>
-
-          <div class="card stack-10">
-            <div class="row-between no-margin">
-              <strong>Niveau de détection live</strong>
-              <span id="cam-cal-status" class="badge-blue">En attente...</span>
-            </div>
-            <div class="cal-meter-track">
-              <div id="cam-cal-meter" class="cal-meter-fill"></div>
-              <div id="cam-cal-threshold-line" class="cal-threshold-line"></div>
-            </div>
-          </div>
-
-          <div class="card stack-10">
-            <div class="row-between no-margin">
-              <strong>Sensibilité</strong>
-              <span id="cam-cal-val" class="badge-green">6 / 10</span>
-            </div>
-            <input
-              type="range"
-              id="cam-cal-slider"
-              min="1"
-              max="10"
-              step="1"
-              value="6"
-              class="range-input"
-            />
-            <div class="row-between no-margin muted-small">
-              <span>Moins sensible (reflets)</span>
-              <span>Très sensible (sombre)</span>
-            </div>
-          </div>
-
-          <button class="btn-secondary" id="btn-cam-cal-rezero">
-            🎯 Recalibrer l'image de référence
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- OVERLAY PAUSE -->
-    <div id="pause-overlay" class="pause-overlay hidden">
-      <div class="pause-card">
-        <div class="pause-title">⏸ PAUSE</div>
-        <p class="muted-text" id="pause-subtitle">Chrono et cibles figés.</p>
-        <div id="pause-host-btns" class="stack-10">
-          <button class="btn-primary" id="btn-resume-session">
-            ▶ Reprendre
-          </button>
-          <button class="btn-danger" id="btn-stop-from-pause">
-            ■ Terminer et voir le bilan
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- =========================================================
-       VUE 1 : ACCUEIL (COACH DU JOUR + HEBDO + RÔLES)
-       ========================================================= -->
-    <section id="view-home" class="view active">
-      <div class="header-bar">
-        <div class="brand">⚡ Velo<span>Reflex</span></div>
-        <div class="header-actions">
-          <button class="btn-small" id="btn-open-guide-home" title="Guide">
-            📖
-          </button>
-          <button class="btn-small" id="btn-open-history-home" title="Stats">
-            📊
-          </button>
-          <button
-            class="btn-small"
-            id="btn-open-settings"
-            title="API & Sécurité"
-          >
-            ⚙️
-          </button>
-          <button class="btn-small" id="btn-fullscreen" title="Plein écran">
-            ⛶
-          </button>
-        </div>
-      </div>
-
-      <div class="scroll-container">
-        <!-- Coach du Jour (Envie + Intervals.icu + Gemini IA) -->
-        <div id="home-coach-card" class="card coach-card"></div>
-
-        <!-- Suivi hebdomadaire réglable (2 à 6 séances/sem.) -->
-        <div id="home-weekly-widget" class="card weekly-card"></div>
-
-        <!-- Boutons de démarrage -->
-        <button class="role-btn highlight" id="btn-role-host">
-          <div class="role-icon">🎛️</div>
-          <div class="role-info">
-            <strong>Session libre / Multi-GSM (Hôte)</strong>
-            <span>12 modes, niveaux N1–N3, routines auto & gestion GSM.</span>
-          </div>
-        </button>
-
-        <button class="role-btn" id="btn-role-guest">
-          <div class="role-icon">📱</div>
-          <div class="role-info">
-            <strong>Rejoindre comme Cible (Invité)</strong>
-            <span>Entrez le code 4 chiffres (reconnexion auto incluse).</span>
-          </div>
-        </button>
-
-        <button class="role-btn" id="btn-role-solo-quick">
-          <div class="role-icon">🎯</div>
-          <div class="role-info">
-            <strong>Accès rapide Solo (6 cases)</strong>
-            <span>1 écran découpé en 6 zones, 100 % hors-ligne.</span>
-          </div>
-        </button>
-      </div>
-    </section>
-
-    <!-- =========================================================
-       VUE 2 : REJOINDRE (INVITÉ)
-       ========================================================= -->
-    <section id="view-join" class="view">
-      <div class="header-bar">
-        <button class="btn-small" id="btn-join-back">← Retour</button>
-        <div class="brand">Mode <span>Cible</span></div>
-        <div class="header-spacer"></div>
-      </div>
-
-      <div class="scroll-container centered-container">
-        <div class="card stack-16">
-          <div class="text-center">
-            <h2>Code de session Hôte</h2>
-            <p class="muted-small">
-              Saisissez les 4 chiffres affichés sur l'écran principal
-            </p>
-          </div>
-
-          <input
-            type="text"
-            id="input-code"
-            class="code-input"
-            inputmode="numeric"
-            maxlength="4"
-            placeholder="0000"
-            autocomplete="off"
-          />
-
-          <button class="btn-primary" id="btn-connect-guest">
-            Connecter cette cible
-          </button>
-          <p id="join-status" class="join-status"></p>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================
-       VUE 3 : SALLE D'ATTENTE INVITÉ
-       ========================================================= -->
-    <section id="view-guest-wait" class="view">
-      <div class="header-bar">
-        <div class="brand">⚡ Velo<span>Reflex</span></div>
-        <button class="btn-small" id="btn-guest-disconnect">Quitter</button>
-      </div>
-
-      <div class="scroll-container centered-container text-center">
-        <div class="card wait-card">
-          <div id="guest-wait-status" class="status-online">
-            ● Connecté à l'Hôte
-          </div>
-          <div id="guest-badge-num" class="guest-badge-num">CIBLE #2</div>
-          <p class="muted-text">
-            Posez ce téléphone à sa position.<br />Le chrono et les consignes
-            seront synchronisés.
-          </p>
-          <div id="guest-zones-badge" class="guest-info-badge">
-            Grille : 1 case (plein écran)
-          </div>
-          <div id="guest-cam-badge" class="guest-cam-badge">
-            📷 Détection sans contact activée
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- =========================================================
-       VUE 4 : SALON HÔTE (4 ONGLETS MOBILE-FIRST + BARRE FIXE)
-       ========================================================= -->
-    <section id="view-host-lobby" class="view">
-      <div class="header-bar">
-        <button class="btn-small" id="btn-host-home">← Accueil</button>
-        <div class="brand">Code <span id="host-code-header">----</span></div>
-        <div class="header-actions">
-          <button class="btn-small" id="btn-copy-code-top">📋</button>
-          <button class="btn-small" id="btn-open-guide-lobby">📖</button>
-        </div>
-      </div>
-
-      <nav class="lobby-tabs" id="lobby-tabs">
-        <button class="lobby-tab" data-tab="gsm">
-          📱 GSM <span id="tab-gsm-count" class="tab-badge">1</span>
-        </button>
-        <button class="lobby-tab active" data-tab="mode">⚡ Mode</button>
-        <button class="lobby-tab" data-tab="options">⚙️ Options</button>
-        <button class="lobby-tab" data-tab="routines">🔁 Routines</button>
-      </nav>
-
-      <div class="scroll-container lobby-body">
-        <!-- ONGLET 1 : APPAREILS -->
-        <div id="tab-panel-gsm" class="tab-panel">
-          <div class="card">
-            <div class="row-between">
-              <h2 class="no-margin">Connexion Multi-GSM</h2>
-              <span id="host-peer-status" class="peer-status"
-                >Initialisation...</span
-              >
-            </div>
-            <div class="session-code-box">
-              <div class="session-code-digits" id="host-code-display">----</div>
-              <div class="header-actions">
-                <button class="btn-small" id="btn-copy-code">Copier</button>
-                <button class="btn-small" id="btn-test-flash">💡 Flash</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="row-between">
-              <h2 class="no-margin">Appareils (Gauche → Droite)</h2>
-              <span id="total-targets-badge" class="badge-green">1 cible</span>
-            </div>
-            <p class="muted-small" style="margin-bottom: 10px">
-              Modifiez le nom, les cases (1–6) et l'ordre ↑/↓ pour le mode
-              Miroir.
-            </p>
-            <div id="host-devices-list" class="devices-list"></div>
-          </div>
+          <button class="btn-secondary" id="btn-test-icu">🔄 Tester & Synchroniser</button>
         </div>
 
-        <!-- ONGLET 2 : MODES + NIVEAU N1/N2/N3 -->
-        <div id="tab-panel-mode" class="tab-panel active">
-          <div class="card stack-10">
-            <div class="row-between no-margin">
-              <h2 class="no-margin">Niveau de difficulté</h2>
-              <span id="mode-when-badge" class="badge-blue"
-                >Debout / Post-vélo</span
-              >
-            </div>
-            <div class="pill-grid-3" id="level-pills">
-              <button class="pill-btn" data-level="1">N1 · Base</button>
-              <button class="pill-btn selected" data-level="2">
-                N2 · Interm.
-              </button>
-              <button class="pill-btn" data-level="3">N3 · Pro</button>
-            </div>
-            <div id="mode-tip-box" class="mode-tip-box"></div>
+        <div class="card stack-10">
+          <div class="row-between no-margin">
+            <h2 class="no-margin" style="color:var(--green);">✨ Coach IA (Gemini)</h2>
+            <span id="set-gem-status" class="muted-small">Optionnel</span>
           </div>
-
-          <div class="mode-grid" id="mode-selector"></div>
-        </div>
-
-        <!-- ONGLET 3 : OPTIONS -->
-        <div id="tab-panel-options" class="tab-panel">
-          <div class="card stack-14">
-            <div>
-              <h2>Durée ou Objectif</h2>
-              <div class="pill-grid-5" id="duration-pills">
-                <button class="pill-btn" data-type="time" data-val="30">
-                  30s
-                </button>
-                <button
-                  class="pill-btn selected"
-                  data-type="time"
-                  data-val="45"
-                >
-                  45s
-                </button>
-                <button class="pill-btn" data-type="time" data-val="60">
-                  60s
-                </button>
-                <button class="pill-btn" data-type="time" data-val="90">
-                  90s
-                </button>
-                <button class="pill-btn" data-type="hits" data-val="30">
-                  30🎯
-                </button>
-              </div>
-              <div
-                class="pill-grid-3"
-                id="long-duration-pills"
-                style="margin-top: 8px"
-              >
-                <button class="pill-btn" data-type="time" data-val="240">
-                  4 min
-                </button>
-                <button class="pill-btn" data-type="time" data-val="600">
-                  10 min
-                </button>
-                <button class="pill-btn" data-type="time" data-val="900">
-                  15 min
-                </button>
-                <button class="pill-btn" data-type="time" data-val="1200">
-                  20 min
-                </button>
-                <button class="pill-btn" data-type="time" data-val="1800">
-                  30 min
-                </button>
-                <button class="pill-btn" data-type="time" data-val="2700">
-                  45 min
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <h2>Séries & Récupération</h2>
-              <div class="pill-grid-5" id="sets-pills">
-                <button class="pill-btn selected" data-sets="1">1×</button>
-                <button class="pill-btn" data-sets="2">2×</button>
-                <button class="pill-btn" data-sets="3">3×</button>
-                <button class="pill-btn" data-sets="4">4×</button>
-                <button class="pill-btn" data-sets="6">6×</button>
-              </div>
-              <div id="rest-wrap" class="hidden" style="margin-top: 8px">
-                <div class="muted-small" style="margin-bottom: 6px">
-                  Repos entre les séries :
-                </div>
-                <div class="pill-grid-4" id="rest-pills">
-                  <button class="pill-btn" data-rest="15">15s</button>
-                  <button class="pill-btn selected" data-rest="20">20s</button>
-                  <button class="pill-btn" data-rest="30">30s</button>
-                  <button class="pill-btn" data-rest="60">60s</button>
-                </div>
-              </div>
-            </div>
-
-            <div id="delay-wrap">
-              <h2>Rythme entre 2 lumières</h2>
-              <div class="pill-grid-3" id="delay-pills">
-                <button class="pill-btn selected" data-delay="instant">
-                  Instantané
-                </button>
-                <button class="pill-btn" data-delay="random">0.3–1.2s</button>
-                <button class="pill-btn" data-delay="course">Z2 (2–6s)</button>
-              </div>
-            </div>
-
-            <div id="bet-pace-wrap" class="hidden">
-              <h2>Cadence BET Z2 / Radio DS</h2>
-              <div class="pill-grid-3" id="bet-pace-pills">
-                <button class="pill-btn" data-pace="active">
-                  Actif 1.5–4s
-                </button>
-                <button class="pill-btn selected" data-pace="peloton">
-                  Peloton 2–6s
-                </button>
-                <button class="pill-btn" data-pace="vigilance">
-                  Long 3–8s
-                </button>
-              </div>
-            </div>
-
-            <div id="nogo-speed-wrap" class="hidden">
-              <h2>Durée pièges (No-Go / Stroop)</h2>
-              <div class="pill-grid-3" id="nogo-pills">
-                <button class="pill-btn" data-ms="750">0.75s Pro</button>
-                <button class="pill-btn selected" data-ms="1050">1.05s</button>
-                <button class="pill-btn" data-ms="1400">1.4s</button>
-              </div>
-            </div>
-
-            <div id="breach-wrap" class="hidden">
-              <h2>Fenêtre d'ouverture (Brèche)</h2>
-              <div class="pill-grid-3" id="breach-pills">
-                <button class="pill-btn" data-ms="650">0.65s Sprint</button>
-                <button class="pill-btn selected" data-ms="900">0.90s</button>
-                <button class="pill-btn" data-ms="1200">1.20s</button>
-              </div>
-            </div>
-
-            <div id="stroop-wrap" class="hidden">
-              <h2>Consigne Stroop</h2>
-              <div class="pill-grid-3" id="stroop-pills">
-                <button class="pill-btn selected" data-rule="color">
-                  COULEUR
-                </button>
-                <button class="pill-btn" data-rule="word">MOT</button>
-                <button class="pill-btn" data-rule="mixed">Bascule</button>
-              </div>
-            </div>
-
-            <div id="timeout-wrap">
-              <h2>Time-out cible active</h2>
-              <div class="pill-grid-4" id="timeout-pills">
-                <button class="pill-btn selected" data-ms="0">Off</button>
-                <button class="pill-btn" data-ms="900">0.9s</button>
-                <button class="pill-btn" data-ms="1300">1.3s</button>
-                <button class="pill-btn" data-ms="2500">2.5s</button>
-              </div>
-            </div>
+          <div>
+            <label class="field-label" for="set-gem-key">Clé API Google AI Studio</label>
+            <input type="password" id="set-gem-key" class="text-input" placeholder="AIza..." autocomplete="off" />
           </div>
-
-          <div class="card">
-            <div class="toggle-row" id="row-autoscale">
-              <div class="toggle-label">
-                <strong>📈 Difficulté Auto-Scale</strong>
-                <small
-                  >-50ms après 5 réussites (plancher 350ms) / +50ms après 2
-                  erreurs</small
-                >
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="chk-autoscale" />
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="toggle-row" id="row-crash-alert">
-              <div class="toggle-label">
-                <strong>🚨 Alarme « Chute »</strong>
-                <small
-                  >Tout clignote rouge 1.1s : ne rien toucher (-2 pts)</small
-                >
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="chk-crash" />
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="toggle-row">
-              <div class="toggle-label">
-                <strong>Inclure ce GSM (Hôte)</strong>
-                <small>Décochez pour l'utiliser en télécommande pure</small>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="chk-include-host" checked />
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="toggle-row">
-              <div class="toggle-label">
-                <strong>📷 Sans contact (Caméra)</strong>
-                <small>Actif sur les GSM en 1 case plein écran</small>
-              </div>
-              <div class="header-actions">
-                <button class="btn-small" id="btn-open-cam-cal">
-                  Calibrer
-                </button>
-                <label class="switch">
-                  <input type="checkbox" id="chk-contactless" />
-                  <span class="slider"></span>
-                </label>
-              </div>
-            </div>
-
-            <div class="toggle-row">
-              <div class="toggle-label">
-                <strong>📳 Vibrations & 🗣️ Voix</strong>
-                <small
-                  >Vibration tactile + consignes vocales (obligatoire en Radio
-                  DS)</small
-                >
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="chk-sensory" checked />
-                <span class="slider"></span>
-              </label>
-            </div>
+          <div>
+            <label class="field-label" for="set-gem-model">Modèle Gemini</label>
+            <select id="set-gem-model" class="select-input">
+              <option value="gemini-2.5-flash">gemini-2.5-flash (Recommandé)</option>
+              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Ultra rapide)</option>
+              <option value="gemini-2.5-pro">gemini-2.5-pro (Analyse poussée)</option>
+            </select>
           </div>
-        </div>
-
-        <!-- ONGLET 4 : ROUTINES, BENCHMARK 3 MIN & RAPPELS .ICS -->
-        <div id="tab-panel-routines" class="tab-panel">
-          <div id="routines-tab-content" class="stack-12"></div>
-        </div>
-      </div>
-
-      <div class="lobby-footer">
-        <div class="footer-summary" id="footer-summary">
-          Batak · N2 · 45s · 1 cible
-        </div>
-        <button class="btn-primary" id="btn-start-session">
-          🚀 LANCER LA SÉRIE
-        </button>
-      </div>
-    </section>
-
-    <!-- =========================================================
-       VUE 5 : COMPTE À REBOURS / REPOS
-       ========================================================= -->
-    <section id="view-countdown" class="view">
-      <div id="countdown-sub" class="countdown-sub"></div>
-      <div id="countdown-display" class="countdown-num">3</div>
-      <div id="countdown-hint" class="countdown-hint"></div>
-    </section>
-
-    <!-- =========================================================
-       VUE 6 : ÉCRAN CIBLE UNIFIÉ (1–6 CASES + CHRONO + RÈGLE LIVE)
-       ========================================================= -->
-    <section id="view-target" class="view single-zone">
-      <div class="target-hud-bar" id="target-hud-bar">
-        <div class="target-pill" id="target-hud-label">Hôte</div>
-
-        <div class="target-hud-stats" id="target-hud-stats">
-          <span id="target-set-badge" class="color-blue hidden">S1/3</span>
-          <span id="target-timer" class="color-amber">45s</span>
-          <span id="target-speed-badge" class="speed-pill hidden">⚡450</span>
-          <span id="target-score" class="color-green hidden">0</span>
-          <span id="target-errors" class="color-red hidden">0✕</span>
-        </div>
-
-        <div class="target-hud-right">
-          <div class="target-pill hidden" id="target-hud-cam">📷</div>
-          <button class="target-pause-btn hidden" id="btn-target-pause">
-            ⏸
-          </button>
-          <button class="target-stop-btn hidden" id="btn-target-stop">■</button>
-        </div>
-      </div>
-
-      <div id="target-rule-banner" class="rule-banner hidden"></div>
-      <div class="target-grid" id="target-grid" data-zones="1"></div>
-    </section>
-
-    <!-- =========================================================
-       VUE 7 : TABLEAU DE BORD LIVE (HÔTE TÉLÉCOMMANDE)
-       ========================================================= -->
-    <section id="view-host-dashboard" class="view">
-      <div class="header-bar">
-        <div class="brand">⏱️ En <span>cours</span></div>
-        <div id="dash-mode-name" class="badge-muted"></div>
-      </div>
-
-      <div class="scroll-container">
-        <div class="live-stats-row">
-          <div class="stat-box">
-            <div class="stat-val color-amber" id="dash-timer">45s</div>
-            <div class="stat-lbl" id="dash-timer-lbl">Restant</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-val color-green" id="dash-score">0</div>
-            <div class="stat-lbl">Score</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-val color-red" id="dash-errors">0</div>
-            <div class="stat-lbl">Erreurs</div>
-          </div>
-        </div>
-
-        <div id="dash-rule-banner" class="rule-banner static hidden"></div>
-
-        <div class="card flex-1">
-          <div class="row-between">
-            <h2 class="no-margin">État en direct</h2>
-            <span id="dash-set-info" class="badge-blue"></span>
-          </div>
-          <div class="live-targets-grid" id="dash-targets-grid"></div>
+          <button class="btn-secondary" id="btn-test-gem">✨ Tester la connexion IA</button>
         </div>
 
         <div class="grid-2">
-          <button class="btn-secondary" id="btn-dash-pause">⏸ Pause</button>
-          <button class="btn-danger" id="btn-dash-stop">■ Arrêter</button>
+          <button class="btn-primary" id="btn-save-api">💾 Enregistrer</button>
+          <button class="btn-danger" id="btn-clear-api">🗑️ Effacer clés</button>
+        </div>
+
+        <div class="card stack-10">
+          <h2 class="no-margin">🔐 Code d'accès au site (PBKDF2)</h2>
+          <p class="muted-small">Optionnel. Génère un hash à coller dans <code>ACCESS_HASH</code> dans <code>js/security.js</code> (3 essais max / 15 min).</p>
+          <input type="password" id="set-hash-pass" class="text-input" placeholder="Nouveau code (8+ caractères)" autocomplete="new-password" />
+          <button class="btn-secondary" id="btn-gen-hash">⚙️ Générer le hash sécurisé</button>
+          <div id="set-hash-wrap" class="stack-8 hidden">
+            <input type="text" id="set-hash-output" class="text-input hash-output" readonly />
+            <button class="btn-small" id="btn-copy-hash">📋 Copier le hash</button>
+          </div>
+          <button class="btn-small" id="btn-lock-now" style="width:100%;">🔒 Verrouiller l'écran maintenant</button>
         </div>
       </div>
-    </section>
+    </div>
+  </div>
 
-    <!-- =========================================================
-       VUE 8 : RÉSULTATS, VERDICT COACH, DÉBRIEF IA, HEATMAP & RPE
-       ========================================================= -->
-    <section id="view-results" class="view">
-      <div class="header-bar">
-        <div class="brand">🏁 Bilan</div>
-        <div id="res-mode-badge" class="badge-muted"></div>
+  <!-- MODALE GUIDE MOBILE -->
+  <div id="modal-guide" class="modal hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <strong>📖 Guide Cyclisme</strong>
+        <button class="btn-small" id="btn-close-guide">✕ Fermer</button>
       </div>
+      <div class="seg-tabs" id="guide-tabs">
+        <button class="seg-tab active" data-gtab="ht">🚲 Home-Trainer</button>
+        <button class="seg-tab" data-gtab="stand">🧍 Debout</button>
+        <button class="seg-tab" data-gtab="modes">⚡ Les Modes</button>
+      </div>
+      <div class="modal-body" id="guide-content"></div>
+    </div>
+  </div>
 
-      <div class="scroll-container">
-        <div id="res-pb-banner" class="pb-banner hidden">
-          🏆 NOUVEAU RECORD PERSONNEL !
+  <!-- MODALE HISTORIQUE, GRAPHIQUE & EXPORT CSV GROUPÉ -->
+  <div id="modal-history" class="modal hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <strong>📊 Stats & Progression</strong>
+        <button class="btn-small" id="btn-close-history">✕ Fermer</button>
+      </div>
+      <div class="modal-body">
+        <div class="card stack-10">
+          <div class="row-between no-margin">
+            <h2 class="no-margin">Évolution (Temps de réaction ms)</h2>
+            <span id="history-count-badge" class="badge-blue">0 séance</span>
+          </div>
+          <div class="pill-grid-4" id="history-filter-pills">
+            <button class="pill-btn selected" data-hctx="ALL">Tous</button>
+            <button class="pill-btn" data-hctx="Frais">À frais</button>
+            <button class="pill-btn" data-hctx="En Z2">En Z2</button>
+            <button class="pill-btn" data-hctx="Après vélo">Après vélo</button>
+          </div>
+          <canvas id="history-chart" class="trend-canvas" width="560" height="170"></canvas>
         </div>
-        <div id="res-benchmark-banner" class="benchmark-banner hidden"></div>
 
-        <!-- Verdict local + Débrief IA Gemini -->
-        <div
-          id="res-coach-verdict"
-          class="card coach-verdict-card hidden"
-        ></div>
-        <button class="btn-secondary hidden" id="btn-ai-debrief">
-          ✨ Demander le débrief IA (Gemini + Intervals)
-        </button>
-        <div
-          id="res-ai-debrief-box"
-          class="card coach-verdict-card hidden"
-        ></div>
-
-        <div class="results-grid">
-          <div class="result-card big">
-            <div class="result-val color-green" id="res-score">0</div>
-            <div class="result-lbl" id="res-score-lbl">Score Total</div>
-          </div>
-          <div class="result-card">
-            <div class="result-val color-blue" id="res-avg-rt">-- ms</div>
-            <div class="result-lbl">Moyenne</div>
-          </div>
-          <div class="result-card">
-            <div class="result-val color-green" id="res-best-rt">-- ms</div>
-            <div class="result-lbl">Meilleur</div>
-          </div>
-          <div class="result-card">
-            <div class="result-val color-red" id="res-errors">0</div>
-            <div class="result-lbl">Erreurs</div>
-          </div>
-          <div class="result-card">
-            <div class="result-val color-amber" id="res-missed">0</div>
-            <div class="result-lbl">Ratées</div>
+        <div class="card stack-8">
+          <h2 class="no-margin">⬇️ Export CSV groupé (pour analyse)</h2>
+          <p class="muted-small">Inclut hits, erreurs, ratées, clics à côté, vitesse et fenêtre Auto-Scale.</p>
+          <div class="pill-grid-3">
+            <button class="btn-secondary" id="btn-export-multi-5">5 dernières</button>
+            <button class="btn-secondary" id="btn-export-multi-10">10 dernières</button>
+            <button class="btn-secondary" id="btn-export-multi-all">Toutes</button>
           </div>
         </div>
 
-        <!-- Tag Contexte & Fatigue RPE -->
-        <div class="card stack-10" id="res-meta-card">
-          <h2>Contexte & Fatigue (historique & CSV)</h2>
-          <div class="pill-grid-4" id="res-context-pills">
-            <button class="pill-btn" data-ctx="Frais">À frais</button>
-            <button class="pill-btn" data-ctx="Avant vélo">Avant vélo</button>
-            <button class="pill-btn" data-ctx="En Z2">En Z2</button>
-            <button class="pill-btn" data-ctx="Après vélo">Après vélo</button>
-          </div>
-          <div class="muted-small">
-            Fatigue ressentie (1 = frais, 5 = cuit) :
-          </div>
-          <div class="pill-grid-5" id="res-rpe-pills">
-            <button class="pill-btn" data-rpe="1">1</button>
-            <button class="pill-btn" data-rpe="2">2</button>
-            <button class="pill-btn" data-rpe="3">3</button>
-            <button class="pill-btn" data-rpe="4">4</button>
-            <button class="pill-btn" data-rpe="5">5</button>
-          </div>
+        <div id="history-content" class="stack-8"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE CRÉATEUR DE ROUTINE PERSO -->
+  <div id="modal-routine-builder" class="modal hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <strong>🛠️ Nouvelle Routine</strong>
+        <button class="btn-small" id="btn-close-builder">✕ Fermer</button>
+      </div>
+      <div class="modal-body stack-12">
+        <div>
+          <label class="field-label" for="rb-name">Nom de la routine</label>
+          <input type="text" id="rb-name" class="text-input" placeholder="Ex: Post-sortie Peloton" maxlength="28" />
         </div>
 
-        <!-- Carte Thermique -->
-        <div class="card" id="res-heatmap-card">
-          <h2>Carte thermique (Zones rapides vs lentes)</h2>
-          <div id="res-heatmap-grid" class="heatmap-grid"></div>
-        </div>
-
-        <div class="card">
-          <h2>Dérive cognitive (Début vs Fin)</h2>
-          <div id="res-drift-text" class="drift-summary">--</div>
-        </div>
-
-        <div class="card">
-          <h2>Chrono par appareil (Asymétrie)</h2>
-          <div id="res-devices-list" class="device-stats-list"></div>
-        </div>
-
-        <div id="res-host-actions" class="res-actions">
-          <button class="btn-primary" id="btn-replay">🔄 Rejouer</button>
+        <div class="card stack-10">
+          <h2 class="no-margin">Ajouter un bloc</h2>
           <div class="grid-2">
-            <button class="btn-secondary" id="btn-export-csv">
-              ⬇️ CSV séance
-            </button>
-            <button class="btn-secondary" id="btn-open-history-res">
-              📊 Stats / Multi-CSV
-            </button>
+            <div>
+              <label class="field-label" for="rb-mode">Mode</label>
+              <select id="rb-mode" class="select-input"></select>
+            </div>
+            <div>
+              <label class="field-label" for="rb-level">Niveau</label>
+              <select id="rb-level" class="select-input">
+                <option value="1">N1 — Base</option>
+                <option value="2" selected>N2 — Interm.</option>
+                <option value="3">N3 — Pro</option>
+              </select>
+            </div>
           </div>
-          <button class="btn-secondary" id="btn-back-lobby">
-            ⚙️ Retour au salon
-          </button>
+
+          <div class="grid-2">
+            <div>
+              <label class="field-label" for="rb-dur">Durée / série</label>
+              <select id="rb-dur" class="select-input">
+                <option value="30">30s</option>
+                <option value="45" selected>45s</option>
+                <option value="60">60s</option>
+                <option value="90">90s</option>
+                <option value="300">5 min</option>
+                <option value="600">10 min</option>
+                <option value="900">15 min</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="rb-sets">Séries</label>
+              <select id="rb-sets" class="select-input">
+                <option value="1">1×</option>
+                <option value="2" selected>2×</option>
+                <option value="3">3×</option>
+                <option value="4">4×</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <label class="field-label" for="rb-rest">Repos séries</label>
+              <select id="rb-rest" class="select-input">
+                <option value="15">15s</option>
+                <option value="20" selected>20s</option>
+                <option value="30">30s</option>
+                <option value="60">60s</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="rb-block-rest">Pause après bloc</label>
+              <select id="rb-block-rest" class="select-input">
+                <option value="15">15s</option>
+                <option value="25" selected>25s</option>
+                <option value="45">45s</option>
+                <option value="120">2 min</option>
+              </select>
+            </div>
+          </div>
+
+          <button class="btn-secondary" id="btn-rb-add-block">+ Ajouter ce bloc</button>
         </div>
 
-        <div id="res-guest-msg" class="res-guest-msg hidden">
-          En attente de la prochaine série lancée par l'Hôte...
+        <div id="rb-blocks-list" class="stack-8"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-primary" id="btn-rb-save">💾 Enregistrer la routine</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALE CALIBRATION CAMÉRA SANS CONTACT -->
+  <div id="modal-cam-cal" class="modal hidden">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <strong>📷 Calibration Caméra</strong>
+        <button class="btn-small" id="btn-close-cam-cal">✕ Fermer</button>
+      </div>
+      <div class="modal-body stack-14">
+        <p class="muted-text">Pose ton téléphone à son emplacement réel, puis passe ta main à 5–15 cm au-dessus de l'écran pour vérifier le déclenchement.</p>
+
+        <div class="card stack-10">
+          <div class="row-between no-margin">
+            <strong>Niveau de détection live</strong>
+            <span id="cam-cal-status" class="badge-blue">En attente...</span>
+          </div>
+          <div class="cal-meter-track">
+            <div id="cam-cal-meter" class="cal-meter-fill"></div>
+            <div id="cam-cal-threshold-line" class="cal-threshold-line"></div>
+          </div>
+        </div>
+
+        <div class="card stack-10">
+          <div class="row-between no-margin">
+            <strong>Sensibilité</strong>
+            <span id="cam-cal-val" class="badge-green">6 / 10</span>
+          </div>
+          <input type="range" id="cam-cal-slider" min="1" max="10" step="1" value="6" class="range-input" />
+          <div class="row-between no-margin muted-small">
+            <span>Moins sensible (reflets)</span>
+            <span>Très sensible (sombre)</span>
+          </div>
+        </div>
+
+        <button class="btn-secondary" id="btn-cam-cal-rezero">🎯 Recalibrer l'image de référence</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- OVERLAY PAUSE -->
+  <div id="pause-overlay" class="pause-overlay hidden">
+    <div class="pause-card">
+      <div class="pause-title">⏸ PAUSE</div>
+      <p class="muted-text" id="pause-subtitle">Chrono et cibles figés.</p>
+      <div id="pause-host-btns" class="stack-10">
+        <button class="btn-primary" id="btn-resume-session">▶ Reprendre</button>
+        <button class="btn-danger" id="btn-stop-from-pause">■ Terminer et voir le bilan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       VUE 1 : ACCUEIL
+       ========================================================= -->
+  <section id="view-home" class="view active">
+    <div class="header-bar">
+      <div class="brand">⚡ Velo<span>Reflex</span></div>
+      <div class="header-actions">
+        <button class="btn-small" id="btn-open-guide-home" title="Guide">📖</button>
+        <button class="btn-small" id="btn-open-history-home" title="Stats">📊</button>
+        <button class="btn-small" id="btn-open-settings" title="API & Sécurité">⚙️</button>
+        <button class="btn-small" id="btn-fullscreen" title="Plein écran">⛶</button>
+      </div>
+    </div>
+
+    <div class="scroll-container">
+      <div id="home-coach-card" class="card coach-card"></div>
+      <div id="home-weekly-widget" class="card weekly-card"></div>
+
+      <button class="role-btn highlight" id="btn-role-host">
+        <div class="role-icon">🎛️</div>
+        <div class="role-info">
+          <strong>Session libre / Multi-GSM (Hôte)</strong>
+          <span>13 modes dont Turbo 0ms & Flux Continu, N1–N3, routines auto.</span>
+        </div>
+      </button>
+
+      <button class="role-btn" id="btn-role-guest">
+        <div class="role-icon">📱</div>
+        <div class="role-info">
+          <strong>Rejoindre comme Cible (Invité)</strong>
+          <span>Code 4 chiffres, extinction instantanée & reconnexion auto.</span>
+        </div>
+      </button>
+
+      <button class="role-btn" id="btn-role-solo-quick">
+        <div class="role-icon">🎯</div>
+        <div class="role-info">
+          <strong>Accès rapide Solo (6 cases)</strong>
+          <span>1 écran découpé en 6 zones, 100 % hors-ligne.</span>
+        </div>
+      </button>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VUE 2 : REJOINDRE (INVITÉ)
+       ========================================================= -->
+  <section id="view-join" class="view">
+    <div class="header-bar">
+      <button class="btn-small" id="btn-join-back">← Retour</button>
+      <div class="brand">Mode <span>Cible</span></div>
+      <div class="header-spacer"></div>
+    </div>
+
+    <div class="scroll-container centered-container">
+      <div class="card stack-16">
+        <div class="text-center">
+          <h2>Code de session Hôte</h2>
+          <p class="muted-small">Saisissez les 4 chiffres affichés sur l'écran principal</p>
+        </div>
+
+        <input type="text" id="input-code" class="code-input" inputmode="numeric" maxlength="4" placeholder="0000" autocomplete="off" />
+
+        <button class="btn-primary" id="btn-connect-guest">Connecter cette cible</button>
+        <p id="join-status" class="join-status"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VUE 3 : SALLE D'ATTENTE INVITÉ
+       ========================================================= -->
+  <section id="view-guest-wait" class="view">
+    <div class="header-bar">
+      <div class="brand">⚡ Velo<span>Reflex</span></div>
+      <button class="btn-small" id="btn-guest-disconnect">Quitter</button>
+    </div>
+
+    <div class="scroll-container centered-container text-center">
+      <div class="card wait-card">
+        <div id="guest-wait-status" class="status-online">● Connecté à l'Hôte</div>
+        <div id="guest-badge-num" class="guest-badge-num">CIBLE #2</div>
+        <p class="muted-text">Posez ce téléphone à sa position.<br/>Désactivez l'économie d'énergie pour une latence minimale.</p>
+        <div id="guest-zones-badge" class="guest-info-badge">Grille : 1 case (plein écran)</div>
+        <div id="guest-cam-badge" class="guest-cam-badge">📷 Détection sans contact activée</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VUE 4 : SALON HÔTE (4 ONGLETS + BARRE FIXE)
+       ========================================================= -->
+  <section id="view-host-lobby" class="view">
+    <div class="header-bar">
+      <button class="btn-small" id="btn-host-home">← Accueil</button>
+      <div class="brand">Code <span id="host-code-header">----</span></div>
+      <div class="header-actions">
+        <button class="btn-small" id="btn-copy-code-top">📋</button>
+        <button class="btn-small" id="btn-open-guide-lobby">📖</button>
+      </div>
+    </div>
+
+    <nav class="lobby-tabs" id="lobby-tabs">
+      <button class="lobby-tab" data-tab="gsm">📱 GSM <span id="tab-gsm-count" class="tab-badge">1</span></button>
+      <button class="lobby-tab active" data-tab="mode">⚡ Mode</button>
+      <button class="lobby-tab" data-tab="options">⚙️ Options</button>
+      <button class="lobby-tab" data-tab="routines">🔁 Routines</button>
+    </nav>
+
+    <div class="scroll-container lobby-body">
+      <!-- ONGLET 1 : APPAREILS -->
+      <div id="tab-panel-gsm" class="tab-panel">
+        <div class="card">
+          <div class="row-between">
+            <h2 class="no-margin">Connexion Multi-GSM</h2>
+            <span id="host-peer-status" class="peer-status">Initialisation...</span>
+          </div>
+          <div class="session-code-box">
+            <div class="session-code-digits" id="host-code-display">----</div>
+            <div class="header-actions">
+              <button class="btn-small" id="btn-copy-code">Copier</button>
+              <button class="btn-small" id="btn-test-flash">💡 Flash</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <h2 class="no-margin">Appareils & Ping (Gauche → Droite)</h2>
+            <span id="total-targets-badge" class="badge-green">1 cible</span>
+          </div>
+          <p class="muted-small" style="margin-bottom: 10px;">Même Wi-Fi recommandé pour un ping &lt; 25 ms. Ordre ↑/↓ utilisé pour Miroir.</p>
+          <div id="host-devices-list" class="devices-list"></div>
         </div>
       </div>
-    </section>
 
-    <script type="module" src="js/main.js"></script>
-  </body>
+      <!-- ONGLET 2 : MODES + NIVEAU N1/N2/N3 -->
+      <div id="tab-panel-mode" class="tab-panel active">
+        <div class="card stack-10">
+          <div class="row-between no-margin">
+            <h2 class="no-margin">Niveau de difficulté</h2>
+            <span id="mode-when-badge" class="badge-blue">Debout / Post-vélo</span>
+          </div>
+          <div class="pill-grid-3" id="level-pills">
+            <button class="pill-btn" data-level="1">N1 · Base</button>
+            <button class="pill-btn selected" data-level="2">N2 · Interm.</button>
+            <button class="pill-btn" data-level="3">N3 · Pro</button>
+          </div>
+          <div id="mode-tip-box" class="mode-tip-box"></div>
+        </div>
+
+        <div class="mode-grid" id="mode-selector"></div>
+      </div>
+
+      <!-- ONGLET 3 : OPTIONS -->
+      <div id="tab-panel-options" class="tab-panel">
+        <div class="card stack-14">
+          <div>
+            <h2>Durée ou Objectif</h2>
+            <div class="pill-grid-5" id="duration-pills">
+              <button class="pill-btn" data-type="time" data-val="30">30s</button>
+              <button class="pill-btn selected" data-type="time" data-val="45">45s</button>
+              <button class="pill-btn" data-type="time" data-val="60">60s</button>
+              <button class="pill-btn" data-type="time" data-val="90">90s</button>
+              <button class="pill-btn" data-type="hits" data-val="30">30🎯</button>
+            </div>
+            <div class="pill-grid-3" id="long-duration-pills" style="margin-top: 8px;">
+              <button class="pill-btn" data-type="time" data-val="240">4 min</button>
+              <button class="pill-btn" data-type="time" data-val="600">10 min</button>
+              <button class="pill-btn" data-type="time" data-val="900">15 min</button>
+              <button class="pill-btn" data-type="time" data-val="1200">20 min</button>
+              <button class="pill-btn" data-type="time" data-val="1800">30 min</button>
+              <button class="pill-btn" data-type="time" data-val="2700">45 min</button>
+            </div>
+          </div>
+
+          <div>
+            <h2>Séries & Récupération</h2>
+            <div class="pill-grid-5" id="sets-pills">
+              <button class="pill-btn selected" data-sets="1">1×</button>
+              <button class="pill-btn" data-sets="2">2×</button>
+              <button class="pill-btn" data-sets="3">3×</button>
+              <button class="pill-btn" data-sets="4">4×</button>
+              <button class="pill-btn" data-sets="6">6×</button>
+            </div>
+            <div id="rest-wrap" class="hidden" style="margin-top: 8px;">
+              <div class="muted-small" style="margin-bottom: 6px;">Repos entre les séries :</div>
+              <div class="pill-grid-4" id="rest-pills">
+                <button class="pill-btn" data-rest="15">15s</button>
+                <button class="pill-btn selected" data-rest="20">20s</button>
+                <button class="pill-btn" data-rest="30">30s</button>
+                <button class="pill-btn" data-rest="60">60s</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="delay-wrap">
+            <h2>Vitesse d'enchaînement</h2>
+            <div class="pill-grid-4" id="delay-pills">
+              <button class="pill-btn" data-delay="turbo">⚡ Turbo 0ms</button>
+              <button class="pill-btn selected" data-delay="instant">Rapide 90ms</button>
+              <button class="pill-btn" data-delay="random">0.3–1.1s</button>
+              <button class="pill-btn" data-delay="course">Z2 (2–6s)</button>
+            </div>
+          </div>
+
+          <div id="bet-pace-wrap" class="hidden">
+            <h2>Cadence BET Z2 / Radio DS</h2>
+            <div class="pill-grid-3" id="bet-pace-pills">
+              <button class="pill-btn" data-pace="active">Actif 1.5–4s</button>
+              <button class="pill-btn selected" data-pace="peloton">Peloton 2–6s</button>
+              <button class="pill-btn" data-pace="vigilance">Long 3–8s</button>
+            </div>
+          </div>
+
+          <div id="nogo-speed-wrap" class="hidden">
+            <h2>Durée pièges (No-Go / Stroop)</h2>
+            <div class="pill-grid-3" id="nogo-pills">
+              <button class="pill-btn" data-ms="750">0.75s Pro</button>
+              <button class="pill-btn selected" data-ms="1050">1.05s</button>
+              <button class="pill-btn" data-ms="1400">1.4s</button>
+            </div>
+          </div>
+
+          <div id="breach-wrap" class="hidden">
+            <h2>Fenêtre d'ouverture (Brèche)</h2>
+            <div class="pill-grid-3" id="breach-pills">
+              <button class="pill-btn" data-ms="650">0.65s Sprint</button>
+              <button class="pill-btn selected" data-ms="900">0.90s</button>
+              <button class="pill-btn" data-ms="1200">1.20s</button>
+            </div>
+          </div>
+
+          <div id="stroop-wrap" class="hidden">
+            <h2>Consigne Stroop</h2>
+            <div class="pill-grid-3" id="stroop-pills">
+              <button class="pill-btn selected" data-rule="color">COULEUR</button>
+              <button class="pill-btn" data-rule="word">MOT</button>
+              <button class="pill-btn" data-rule="mixed">Bascule</button>
+            </div>
+          </div>
+
+          <div id="timeout-wrap">
+            <h2>Time-out cible active</h2>
+            <div class="pill-grid-4" id="timeout-pills">
+              <button class="pill-btn selected" data-ms="0">Off</button>
+              <button class="pill-btn" data-ms="900">0.9s</button>
+              <button class="pill-btn" data-ms="1300">1.3s</button>
+              <button class="pill-btn" data-ms="2500">2.5s</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toggle-row" id="row-autoscale">
+            <div class="toggle-label">
+              <strong>📈 Difficulté Auto-Scale</strong>
+              <small>-50ms après 5 réussites (plancher 300ms en Brèche N3) / +50ms après 2 erreurs</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chk-autoscale" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row" id="row-crash-alert">
+            <div class="toggle-label">
+              <strong>🚨 Alarme « Chute »</strong>
+              <small>Tout clignote rouge 1.1s : ne rien toucher (-2 pts)</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chk-crash" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-label">
+              <strong>🎯 Point de fixation central</strong>
+              <small>Croix au centre de la grille (2–6 cases) pour travailler en vision périphérique</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chk-center-dot" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-label">
+              <strong>⚡ Décompte Express (2-1-GO)</strong>
+              <small>Démarre en 1.2s au lieu de 3s pour enchaîner plus vite</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chk-fast-cd" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-label">
+              <strong>🌙 Luminosité douce (Soir / Z2)</strong>
+              <small>Couleurs adoucies moins agressives pour les yeux en intérieur</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chk-soft-mode" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-label">
+              <strong>Inclure ce GSM (Hôte)</strong>
+              <small>Décochez pour l'utiliser en télécommande pure</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chk-include-host" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-label">
+              <strong>📷 Sans contact (Caméra)</strong>
+              <small>Actif sur les GSM en 1 case plein écran</small>
+            </div>
+            <div class="header-actions">
+              <button class="btn-small" id="btn-open-cam-cal">Calibrer</button>
+              <label class="switch">
+                <input type="checkbox" id="chk-contactless" />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-label">
+              <strong>📳 Vibrations & 🗣️ Voix</strong>
+              <small>Vibration tactile + consignes vocales (obligatoire en Radio DS)</small>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chk-sensory" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- ONGLET 4 : ROUTINES, BENCHMARK 3 MIN & RAPPELS .ICS -->
+      <div id="tab-panel-routines" class="tab-panel">
+        <div id="routines-tab-content" class="stack-12"></div>
+      </div>
+    </div>
+
+    <div class="lobby-footer">
+      <div class="footer-summary" id="footer-summary">Batak · N2 · 45s · 1 cible</div>
+      <button class="btn-primary" id="btn-start-session">🚀 LANCER LA SÉRIE</button>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VUE 5 : COMPTE À REBOURS / REPOS
+       ========================================================= -->
+  <section id="view-countdown" class="view">
+    <div id="countdown-sub" class="countdown-sub"></div>
+    <div id="countdown-display" class="countdown-num">3</div>
+    <div id="countdown-hint" class="countdown-hint"></div>
+  </section>
+
+  <!-- =========================================================
+       VUE 6 : ÉCRAN CIBLE UNIFIÉ (1–6 CASES + POINT CENTRAL)
+       ========================================================= -->
+  <section id="view-target" class="view single-zone">
+    <div class="target-hud-bar" id="target-hud-bar">
+      <div class="target-pill" id="target-hud-label">Hôte</div>
+
+      <div class="target-hud-stats" id="target-hud-stats">
+        <span id="target-set-badge" class="color-blue hidden">S1/3</span>
+        <span id="target-timer" class="color-amber">45s</span>
+        <span id="target-speed-badge" class="speed-pill hidden">⚡450</span>
+        <span id="target-score" class="color-green hidden">0</span>
+        <span id="target-errors" class="color-red hidden">0✕</span>
+      </div>
+
+      <div class="target-hud-right">
+        <div class="target-pill hidden" id="target-hud-cam">📷</div>
+        <button class="target-pause-btn hidden" id="btn-target-pause">⏸</button>
+        <button class="target-stop-btn hidden" id="btn-target-stop">■</button>
+      </div>
+    </div>
+
+    <div id="target-rule-banner" class="rule-banner hidden"></div>
+
+    <div class="target-grid-wrap">
+      <div class="target-grid" id="target-grid" data-zones="1"></div>
+      <div id="target-center-dot" class="center-fixation hidden" aria-hidden="true">+</div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VUE 7 : TABLEAU DE BORD LIVE (HÔTE TÉLÉCOMMANDE)
+       ========================================================= -->
+  <section id="view-host-dashboard" class="view">
+    <div class="header-bar">
+      <div class="brand">⏱️ En <span>cours</span></div>
+      <div id="dash-mode-name" class="badge-muted"></div>
+    </div>
+
+    <div class="scroll-container">
+      <div class="live-stats-row">
+        <div class="stat-box">
+          <div class="stat-val color-amber" id="dash-timer">45s</div>
+          <div class="stat-lbl" id="dash-timer-lbl">Restant</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val color-green" id="dash-score">0</div>
+          <div class="stat-lbl">Score</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val color-red" id="dash-errors">0</div>
+          <div class="stat-lbl">Erreurs</div>
+        </div>
+      </div>
+
+      <div id="dash-rule-banner" class="rule-banner static hidden"></div>
+
+      <div class="card flex-1">
+        <div class="row-between">
+          <h2 class="no-margin">État en direct</h2>
+          <span id="dash-set-info" class="badge-blue"></span>
+        </div>
+        <div class="live-targets-grid" id="dash-targets-grid"></div>
+      </div>
+
+      <div class="grid-2">
+        <button class="btn-secondary" id="btn-dash-pause">⏸ Pause</button>
+        <button class="btn-danger" id="btn-dash-stop">■ Arrêter</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       VUE 8 : RÉSULTATS, RÉGULARITÉ, À CÔTÉ, HEATMAP & NIVEAU +1
+       ========================================================= -->
+  <section id="view-results" class="view">
+    <div class="header-bar">
+      <div class="brand">🏁 Bilan</div>
+      <div id="res-mode-badge" class="badge-muted"></div>
+    </div>
+
+    <div class="scroll-container">
+      <div id="res-pb-banner" class="pb-banner hidden">🏆 NOUVEAU RECORD PERSONNEL !</div>
+      <div id="res-benchmark-banner" class="benchmark-banner hidden"></div>
+
+      <div id="res-coach-verdict" class="card coach-verdict-card hidden"></div>
+      <button class="btn-secondary hidden" id="btn-ai-debrief">✨ Demander le débrief IA (Gemini + Intervals)</button>
+      <div id="res-ai-debrief-box" class="card coach-verdict-card hidden"></div>
+
+      <div class="results-grid">
+        <div class="result-card big">
+          <div class="result-val color-green" id="res-score">0</div>
+          <div class="result-lbl" id="res-score-lbl">Score Total</div>
+        </div>
+        <div class="result-card">
+          <div class="result-val color-blue" id="res-avg-rt">-- ms</div>
+          <div class="result-lbl">Moyenne</div>
+        </div>
+        <div class="result-card">
+          <div class="result-val color-blue" id="res-std-rt">--</div>
+          <div class="result-lbl">Régularité (± ms)</div>
+        </div>
+        <div class="result-card">
+          <div class="result-val color-green" id="res-best-rt">-- ms</div>
+          <div class="result-lbl">Meilleur</div>
+        </div>
+        <div class="result-card">
+          <div class="result-val" id="res-cadence">--</div>
+          <div class="result-lbl">Cadence (/min)</div>
+        </div>
+      </div>
+
+      <!-- 3 compteurs d'erreurs séparés : Pièges / À côté / Ratées -->
+      <div class="results-errors-row">
+        <div class="result-card compact">
+          <div class="result-val color-red" id="res-errors">0</div>
+          <div class="result-lbl">Pièges</div>
+        </div>
+        <div class="result-card compact">
+          <div class="result-val color-orange" id="res-misclicks">0</div>
+          <div class="result-lbl">À côté</div>
+        </div>
+        <div class="result-card compact">
+          <div class="result-val color-amber" id="res-missed">0</div>
+          <div class="result-lbl">Ratées</div>
+        </div>
+      </div>
+
+      <!-- Tag Contexte & Fatigue RPE -->
+      <div class="card stack-10" id="res-meta-card">
+        <h2>Contexte & Fatigue (historique & CSV)</h2>
+        <div class="pill-grid-4" id="res-context-pills">
+          <button class="pill-btn" data-ctx="Frais">À frais</button>
+          <button class="pill-btn" data-ctx="Avant vélo">Avant vélo</button>
+          <button class="pill-btn" data-ctx="En Z2">En Z2</button>
+          <button class="pill-btn" data-ctx="Après vélo">Après vélo</button>
+        </div>
+        <div class="muted-small">Fatigue ressentie (1 = frais, 5 = cuit) :</div>
+        <div class="pill-grid-5" id="res-rpe-pills">
+          <button class="pill-btn" data-rpe="1">1</button>
+          <button class="pill-btn" data-rpe="2">2</button>
+          <button class="pill-btn" data-rpe="3">3</button>
+          <button class="pill-btn" data-rpe="4">4</button>
+          <button class="pill-btn" data-rpe="5">5</button>
+        </div>
+      </div>
+
+      <!-- Carte Thermique -->
+      <div class="card" id="res-heatmap-card">
+        <h2>Carte thermique (Zones rapides vs lentes)</h2>
+        <div id="res-heatmap-grid" class="heatmap-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>Dérive cognitive (Début vs Fin)</h2>
+        <div id="res-drift-text" class="drift-summary">--</div>
+      </div>
+
+      <div class="card">
+        <h2>Chrono par appareil (Asymétrie)</h2>
+        <div id="res-devices-list" class="device-stats-list"></div>
+      </div>
+
+      <div id="res-host-actions" class="res-actions">
+        <div class="grid-2">
+          <button class="btn-primary" id="btn-replay">🔄 Rejouer</button>
+          <button class="btn-levelup hidden" id="btn-level-up">⬆ Niveau +1</button>
+        </div>
+        <div class="grid-2">
+          <button class="btn-secondary" id="btn-export-csv">⬇️ CSV séance</button>
+          <button class="btn-secondary" id="btn-open-history-res">📊 Stats / Multi-CSV</button>
+        </div>
+        <button class="btn-secondary" id="btn-back-lobby">⚙️ Retour au salon</button>
+      </div>
+
+      <div id="res-guest-msg" class="res-guest-msg hidden">
+        En attente de la prochaine série lancée par l'Hôte...
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="js/main.js"></script>
+</body>
 </html>
